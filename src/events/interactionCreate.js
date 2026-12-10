@@ -1,5 +1,6 @@
 const { Events } = require('discord.js');
 const { logCommandUsage } = require('../services/notificationService');
+const { wrapInteraction } = require('../core/safeReply');
 
 module.exports = {
     name: Events.InteractionCreate,
@@ -16,6 +17,9 @@ module.exports = {
             if (!keepAlive) return;
         }
 
+        // Phản hồi không đi qua webhook khi có thể (tránh lệnh kẹt "đang suy nghĩ")
+        const { flush } = wrapInteraction(interaction);
+
         try {
             // 1. Slash Commands & Context Menu Commands
             if (interaction.isChatInputCommand() || interaction.isContextMenuCommand()) {
@@ -24,6 +28,7 @@ module.exports = {
 
                 try {
                     await command.execute(interaction, client);
+                    await flush();
                     // Ghi nhận log sử dụng lệnh thành công về NOTIFICATION_REPORT_CHANNEL_ID
                     await logCommandUsage(client, interaction);
                 } catch (cmdErr) {
@@ -43,6 +48,7 @@ module.exports = {
 
             if (handler) {
                 await handler(interaction, client);
+                await flush();
                 return;
             }
 
