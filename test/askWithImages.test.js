@@ -16,13 +16,27 @@ sessions.getSession = async () => null;
 const feature = require('../src/features/ai-chat');
 const onMention = feature.events.find((e) => e.mentionTrigger);
 
-test('pickImages: chỉ lấy ảnh, bỏ file quá lớn, tối đa 3', () => {
-    const r = pickImages(
-        msg(att('a.png', 'image/png'), att('b.pdf', 'application/pdf'), att('big.png', 'image/png', 20e6)),
-        msg(att('c.jpg', 'image/jpeg'), att('d.webp', 'image/webp'), att('e.gif', 'image/gif')),
-    );
-    assert.strictEqual(MAX_IMAGES, 3);
-    assert.deepStrictEqual(r.map((x) => x.name), ['a.png', 'c.jpg', 'd.webp']);
+test('pickImages: chỉ lấy ảnh, bỏ file quá lớn, tối đa 10', () => {
+    const many = Array.from({ length: 12 }, (_, i) => att(`m${i}.png`, 'image/png'));
+    const r = pickImages(msg(att('a.png', 'image/png'), att('b.pdf', 'application/pdf'), att('big.png', 'image/png', 20e6)), msg(...many));
+    assert.strictEqual(MAX_IMAGES, 10);
+    assert.strictEqual(r.length, 10);
+    assert.deepStrictEqual(r.slice(0, 2).map((x) => x.name), ['a.png', 'm0.png']);
+});
+
+test('pickImages: tổng dung lượng không quá 20MB', () => {
+    const r = pickImages(msg(...Array.from({ length: 6 }, (_, i) => att(`h${i}.png`, 'image/png', 6e6))));
+    assert.strictEqual(r.length, 3, '3 x 6MB = 18MB, ảnh thứ 4 vượt 20MB');
+});
+
+test('loadImages: chỉ đăng lại số ảnh vừa giới hạn tải lên, nhưng AI vẫn đọc đủ', async () => {
+    const original = global.fetch;
+    global.fetch = async () => new Response(Buffer.alloc(4 * 1024 * 1024), { status: 200 });
+    try {
+        const r = await loadImages([att('1.png', 'image/png'), att('2.png', 'image/png'), att('3.png', 'image/png')]);
+        assert.deepStrictEqual(r.map((x) => x.show), [true, true, false]);
+        assert.ok(r.every((x) => x.dataUrl));
+    } finally { global.fetch = original; }
 });
 
 test('loadImages: tải về thành data URL + file để đính kèm lại', async () => {

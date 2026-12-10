@@ -63,7 +63,7 @@ function answerFromMessage(message) {
     return text.slice(at + ANSWER_HEADING.length).split('\n### 📚')[0].split('\n-#')[0].trim();
 }
 
-function buildAnswerCard({ bot, asker, question, body, turn, sources = [], state = 'done', imageNames = [], rows = [], logo = null, edit = false }) {
+function buildAnswerCard({ bot, asker, question, body, turn, sources = [], state = 'done', imageNames = [], hiddenNote = '', rows = [], logo = null, edit = false }) {
     const p = PERSONAS[bot];
     const ttlHours = SESSION_TTL_SECONDS / 3600;
     const turnText = state === 'done' && turn ? ` · lượt ${turn}` : '';
@@ -78,7 +78,7 @@ function buildAnswerCard({ bot, asker, question, body, turn, sources = [], state
             sources.length ? `### 📚 Xem thêm\n${sources.map((s) => `• [${clip(s.title, 80)}](${s.url})`).join('\n')}` : '',
         ],
         images: imageNames.map((n) => `attachment://${n}`),
-        footer: state === 'done' ? `❖ ${p.footer} • phiên tự xóa sau ${ttlHours} giờ không dùng` : `❖ ${p.footer}`,
+        footer: [hiddenNote && `📎 ${hiddenNote}`, state === 'done' ? `❖ ${p.footer} • phiên tự xóa sau ${ttlHours} giờ không dùng` : `❖ ${p.footer}`].filter(Boolean).join('\n'),
         rows,
         edit,
     });
@@ -175,12 +175,15 @@ async function runTurn({ bot, key, question, asker, send, edit, images = [] }) {
     const turn = (session?.turns || 0) + 1;
     const p = PERSONAS[bot];
 
-    const imageNames = images.map((i) => i.fileName);
+    // show === false: ảnh quá giới hạn tải lên, AI vẫn đọc nhưng không đăng lại
+    const shown = images.filter((i) => i.show !== false);
+    const imageNames = shown.map((i) => i.fileName);
+    const hiddenNote = shown.length < images.length ? `Đã đọc ${images.length} ảnh, hiển thị ${shown.length}` : '';
     const logo = logoUrl(require('../../core/client'));
-    const view = (options) => buildAnswerCard({ bot, asker, question, imageNames, logo, edit: true, ...options });
+    const view = (options) => buildAnswerCard({ bot, asker, question, imageNames, hiddenNote, logo, edit: true, ...options });
     const message = await send({
         ...view({ body: p.thinking, state: 'thinking', edit: false }),
-        ...(images.length ? { files: images.map((i) => new AttachmentBuilder(i.buffer, { name: i.fileName })) } : {}),
+        ...(shown.length ? { files: shown.map((i) => new AttachmentBuilder(i.buffer, { name: i.fileName })) } : {}),
     });
 
     // Hiện chữ dần: gom lại, tối đa 1 lần sửa mỗi STREAM_EDIT_INTERVAL_MS
