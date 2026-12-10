@@ -93,7 +93,7 @@ async function upsertDocs(items) {
     return points.length;
 }
 
-// Qdrant/Gemini lỗi -> tạm ngừng tra cứu một lúc, tránh làm chậm mọi câu trả lời
+// Qdrant/embedding lỗi -> tạm ngừng tra cứu một lúc, tránh làm chậm mọi câu trả lời
 const PAUSE_AFTER_ERROR_MS = 60_000;
 let pausedUntil = 0;
 

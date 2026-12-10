@@ -2,19 +2,17 @@ const crypto = require('crypto');
 
 const QDRANT_URL = process.env.QDRANT_URL ? process.env.QDRANT_URL.replace(/\/$/, '') : null;
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY || null;
-const COLLECTION_NAME = 'discord_messages';
-const VECTOR_SIZE = 1536; // OpenAI text-embedding-3-small (qua OpenRouter) dimension
+// Bộ sưu tập riêng cho vector bge-m3 (bộ cũ 'discord_messages' là vector 1536 chiều, không so sánh được)
+const COLLECTION_NAME = 'discord_messages_bge';
+const VECTOR_SIZE = 1024; // Cloudflare Workers AI @cf/baai/bge-m3
+const EMBED_MODEL = 'cf-bge-m3';
+const EMBED_CF_MODEL = '@cf/baai/bge-m3';
+const EMBED_TIMEOUT_MS = 5000; // đang chờ trả lời người dùng nên không chờ lâu
 const QDRANT_TIMEOUT_MS = 10000;
 // Kết nối Qdrant lỗi -> chờ bấy lâu rồi mới thử lại (không khóa vĩnh viễn tới khi restart)
 const QDRANT_RETRY_AFTER_MS = 60 * 1000;
 // Đồng bộ với TTL của ChatMessage (60 ngày) để ký ức vector không sống lâu hơn tin nhắn gốc
 const VECTOR_RETENTION_DAYS = 60;
-
-// Mỗi model embedding là một "không gian vector" riêng: KHÔNG được so sánh vector
-// của model này với model khác. Vì vậy mỗi point lưu kèm embedModel và khi search
-// chỉ so với các point cùng model.
-const EMBED_MODEL_OPENAI = 'openai/text-embedding-3-small';
-const EMBED_MODEL_GEMINI = 'gemini-embedding-001@1536';
 
 let isQdrantAvailable = null; // null = chưa kiểm tra
 let nextQdrantRetryAt = 0;
@@ -36,88 +34,64 @@ function qdrantFetch(path, options = {}) {
 }
 
 /**
- * Sinh Embedding cho văn bản (Ưu tiên OpenRouter text-embedding-3-small, fallback Gemini).
- * Trả về { vector, model } hoặc null. Vector luôn có đúng VECTOR_SIZE chiều.
+ * Embedding nhiều đoạn một lần qua Cloudflare. Trả về mảng vector, ném lỗi nếu không được.
+ */
+async function embedTexts(texts, timeoutMs = EMBED_TIMEOUT_MS) {
+    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+    const token = process.env.CLOUDFLARE_API_TOKEN;
+    if (!accountId || !token) throw new Error('Thiếu CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN');
+
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${EMBED_CF_MODEL}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: texts.map(t => String(t || '').slice(0, 4000)) }),
+        signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) throw new Error(`Cloudflare embed ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const data = (await res.json()).result?.data;
+    if (!Array.isArray(data) || data.length !== texts.length || data.some(v => v?.length !== VECTOR_SIZE)) {
+        throw new Error('Cloudflare trả về embedding không hợp lệ');
+    }
+    return data;
+}
+
+/**
+ * Sinh embedding cho 1 đoạn. Trả về { vector, model } hoặc null.
  */
 async function generateEmbedding(text) {
-    const openrouterKey = process.env.OPENROUTER_API_KEY;
-    const geminiKey = process.env.GEMINI_API_KEY;
-
-    // 1. OpenRouter Embedding (openai/text-embedding-3-small, 1536 chiều)
-    if (openrouterKey) {
-        try {
-            const res = await fetch('https://openrouter.ai/api/v1/embeddings', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${openrouterKey}`,
-                    'Content-Type': 'application/json',
-                    'HTTP-Referer': 'https://discordbot.org',
-                    'X-Title': 'ThienThuHienGia_DiscordBot'
-                },
-                body: JSON.stringify({ model: EMBED_MODEL_OPENAI, input: text }),
-                signal: AbortSignal.timeout(QDRANT_TIMEOUT_MS)
-            });
-
-            if (res.ok) {
-                const data = await res.json();
-                const embedding = data.data?.[0]?.embedding;
-                if (Array.isArray(embedding) && embedding.length === VECTOR_SIZE) {
-                    return { vector: embedding, model: EMBED_MODEL_OPENAI };
-                }
-            }
-        } catch (e) {
-            // Bỏ qua, thử fallback
+    try {
+        const [vector] = await embedTexts([text]);
+        return { vector, model: EMBED_MODEL };
+    } catch (err) {
+        if (!embeddingErrorLogged) {
+            console.warn(`⚠️ Cảnh báo: Không thể sinh Vector Embedding (${err.message}). Hệ thống vẫn lưu MongoDB & Summary bình thường!`);
+            embeddingErrorLogged = true;
         }
+        return null;
     }
-
-    // 2. Gemini gemini-embedding-001 với outputDimensionality = 1536 cho khớp collection
-    if (geminiKey) {
-        try {
-            const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-                body: JSON.stringify({
-                    content: { parts: [{ text }] },
-                    outputDimensionality: VECTOR_SIZE
-                }),
-                signal: AbortSignal.timeout(QDRANT_TIMEOUT_MS)
-            });
-
-            if (res.ok) {
-                const data = await res.json();
-                const values = data.embedding?.values;
-                if (Array.isArray(values) && values.length === VECTOR_SIZE) {
-                    return { vector: values, model: EMBED_MODEL_GEMINI };
-                }
-            }
-        } catch (err) {}
-    }
-
-    if (!embeddingErrorLogged) {
-        console.warn('⚠️ Cảnh báo: Không thể sinh Vector Embedding. Hệ thống vẫn lưu MongoDB & Summary bình thường!');
-        embeddingErrorLogged = true;
-    }
-    return null;
 }
 
 /**
  * Khởi tạo Collection trong Qdrant nếu chưa tồn tại
  */
 /**
- * Qdrant chỉ lọc theo khoảng thời gian (pruneOldVectors) khi trường đó có payload index kiểu datetime.
- * Tạo index idempotent: collection cũ chưa có thì bổ sung, đã có thì Qdrant trả OK.
+ * Qdrant chỉ cho lọc theo trường đã có payload index. Tạo idempotent (đã có thì Qdrant trả OK).
  */
-async function ensureCreatedAtIndex() {
-    try {
-        const res = await qdrantFetch(`/collections/${COLLECTION_NAME}/index?wait=true`, {
-            method: 'PUT',
-            body: JSON.stringify({ field_name: 'createdAt', field_schema: 'datetime' })
-        });
-        if (!res.ok) {
-            console.warn('⚠️ Không thể tạo payload index createdAt:', res.status, (await res.text()).slice(0, 300));
+const PAYLOAD_INDEXES = { createdAt: 'datetime', guildId: 'keyword', channelId: 'keyword' };
+
+async function ensurePayloadIndexes() {
+    for (const [field, schema] of Object.entries(PAYLOAD_INDEXES)) {
+        try {
+            const res = await qdrantFetch(`/collections/${COLLECTION_NAME}/index?wait=true`, {
+                method: 'PUT',
+                body: JSON.stringify({ field_name: field, field_schema: schema })
+            });
+            if (!res.ok) {
+                console.warn(`⚠️ Không thể tạo payload index ${field}:`, res.status, (await res.text()).slice(0, 300));
+            }
+        } catch (e) {
+            console.warn(`⚠️ Không thể tạo payload index ${field}:`, e.message);
         }
-    } catch (e) {
-        console.warn('⚠️ Không thể tạo payload index createdAt:', e.message);
     }
 }
 
@@ -125,7 +99,7 @@ async function ensureQdrantCollection() {
     try {
         const checkRes = await qdrantFetch(`/collections/${COLLECTION_NAME}`);
         if (checkRes.ok) {
-            await ensureCreatedAtIndex();
+            await ensurePayloadIndexes();
             return true;
         }
 
@@ -136,7 +110,7 @@ async function ensureQdrantCollection() {
 
         if (createRes.ok) {
             console.log(`✅ Qdrant Collection "${COLLECTION_NAME}" (size: ${VECTOR_SIZE}) đã khởi tạo thành công.`);
-            await ensureCreatedAtIndex();
+            await ensurePayloadIndexes();
             return true;
         }
         console.warn('⚠️ Không thể khởi tạo Qdrant Collection:', (await createRes.text()).slice(0, 300));
@@ -191,22 +165,6 @@ function messageIdToPointId(messageId) {
 }
 
 /**
- * Filter chỉ lấy point cùng model embedding. Point cũ (trước khi có trường embedModel)
- * đều được tạo bằng OpenAI nên coi như thuộc model OpenAI.
- */
-function embedModelFilter(model) {
-    if (model === EMBED_MODEL_OPENAI) {
-        return {
-            should: [
-                { key: 'embedModel', match: { value: model } },
-                { is_empty: { key: 'embedModel' } }
-            ]
-        };
-    }
-    return { key: 'embedModel', match: { value: model } };
-}
-
-/**
  * Lưu Vector vào Qdrant DB
  */
 async function upsertMessageVector({ messageId, guildId, channelId, authorId, username, content, createdAt }) {
@@ -256,7 +214,7 @@ async function searchSimilarMessages({ text, guildId, channelId, allowedChannelI
     if (!embedding) return [];
 
     try {
-        const mustConditions = [embedModelFilter(embedding.model)];
+        const mustConditions = [];
         if (guildId) mustConditions.push({ key: 'guildId', match: { value: guildId } });
 
         if (Array.isArray(allowedChannelIds) && allowedChannelIds.length > 0) {
@@ -320,11 +278,14 @@ async function pruneOldVectors(days = VECTOR_RETENTION_DAYS) {
 }
 
 module.exports = {
+    embedTexts,
+    ensureQdrantCollection,
+    COLLECTION_NAME,
+    EMBED_MODEL,
     generateEmbedding,
     upsertMessageVector,
     searchSimilarMessages,
     pruneOldVectors,
     messageIdToPointId,
-    embedModelFilter,
     VECTOR_RETENTION_DAYS
 };

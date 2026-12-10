@@ -2,7 +2,7 @@
  * Embedding cho kho kiến thức game — Cloudflare Workers AI @cf/baai/bge-m3 (đa ngôn ngữ, miễn phí
  * trong hạn mức ngày của tài khoản). Tách riêng khỏi embedding chat (qdrantService).
  *
- * Vì sao không dùng Gemini: gói miễn phí tính MỖI đoạn là 1 lượt (100 đoạn/phút, ~1.000/ngày),
+ * Vì sao chọn Cloudflare: các API embedding miễn phí khác tính MỖI đoạn là 1 lượt (100 đoạn/phút, ~1.000/ngày),
  * không đủ để nạp hàng chục nghìn đoạn wiki.
  */
 const MODEL = '@cf/baai/bge-m3';

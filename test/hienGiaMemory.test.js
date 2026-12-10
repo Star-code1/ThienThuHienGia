@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { escapeRegex, containsName, parseMemberAliases, findMentionedMembers } = require('../src/shared/utils/memberMatch');
-const { messageIdToPointId, embedModelFilter } = require('../src/services/qdrantService');
+const { messageIdToPointId } = require('../src/services/qdrantService');
 const { buildSummaryTranscript } = require('../src/services/memoryService');
 const { callMultiProviderAI, _cooldowns } = require('../src/services/aiProviders');
 
@@ -56,11 +56,6 @@ test('messageIdToPointId: UUID ổn định, không trùng', () => {
     assert.strictEqual(ids.size, 100000);
 });
 
-test('embedModelFilter: point cũ không có embedModel tính là OpenAI, Gemini thì tách riêng', () => {
-    assert.ok(embedModelFilter('openai/text-embedding-3-small').should);
-    assert.deepStrictEqual(embedModelFilter('gemini-embedding-001@1536'), { key: 'embedModel', match: { value: 'gemini-embedding-001@1536' } });
-});
-
 test('buildSummaryTranscript: chỉ tính các tin thực sự nằm trong budget', () => {
     const msgs = Array.from({ length: 500 }, (_, i) => ({ username: 'u', content: 'x'.repeat(50) + i }));
     const { lines, includedCount } = buildSummaryTranscript(msgs, 1000);
@@ -79,8 +74,7 @@ test('callMultiProviderAI: dừng khi hết deadline thay vì thử hết pool',
     _cooldowns.clear();
     const originalFetch = global.fetch;
     const originalEnv = { ...process.env };
-    process.env.GEMINI_API_KEY = 'g';
-    process.env.OPENROUTER_API_KEY = 'o';
+    process.env.DEEPSEEK_API_KEY = 'd';
     let calls = 0;
     // Mỗi request "treo" tới khi bị abort
     global.fetch = (url, opts) => {

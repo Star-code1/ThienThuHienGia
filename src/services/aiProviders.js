@@ -1,15 +1,10 @@
 /**
- * Hệ thống gọi AI đa nhà cung cấp với fallback pool miễn phí
- * (xem free-chat-llm-api-fallback-pool.md — Gemini + OpenRouter :free).
- * - Thứ tự ưu tiên xen kẽ Gemini / OpenRouter để không dồn hết vào 1 quota.
- * - 429: cooldown (Retry-After hoặc tới 0h UTC nếu hết quota ngày); OpenRouter dùng chung
- *   quota tài khoản nên 429 sẽ bỏ qua toàn bộ model OpenRouter còn lại.
- * - 401/403: tạm khóa provider, cần kiểm tra key.
- * - 5xx/timeout: KHÔNG retry tại chỗ (model đang quá tải thường vẫn quá tải), cooldown
- *   model đó rồi chuyển ngay model kế tiếp. Chỉ retry 1 lần với lỗi mạng (ECONNRESET...).
- * - Hedging: model đang gọi chậm quá HEDGE_DELAY_MS thì gọi song song model kế tiếp,
- *   model nào trả lời trước thì dùng, các request còn lại bị hủy.
- * Key cần trong .env: GEMINI_API_KEY, OPENROUTER_API_KEY (tuỳ chọn: CLOUDFLARE_*, CEREBRAS_API_KEY).
+ * Gọi AI chat qua DeepSeek (nhà cung cấp duy nhất).
+ * - Model chính deepseek-flash, dự phòng deepseek-v4-pro; đều tắt "thinking" cho nhanh và rẻ.
+ * - 429: cooldown model (Retry-After). 401/403/402: tạm khóa DeepSeek (kiểm tra key / số dư).
+ * - 5xx/timeout/trả rỗng: cho model nghỉ ngắn rồi chuyển ngay model kế tiếp.
+ * - Hedging: model đang gọi chậm quá HEDGE_DELAY_MS thì gọi song song model kế tiếp.
+ * Key cần trong .env: DEEPSEEK_API_KEY.
  */
 const RETRYABLE_STATUSES = [500, 502, 503, 504];
 const REQUEST_TIMEOUT_MS = 15000;
@@ -18,19 +13,10 @@ const RETRY_BACKOFF_MS = 500;
 const DEFAULT_CALL_DEADLINE_MS = 45000;
 // Còn ít hơn mức này thì không bắt đầu request mới
 const MIN_ATTEMPT_TIME_MS = 3000;
-// Sau bấy lâu chưa có kết quả thì gọi song song thêm model kế tiếp
-const HEDGE_DELAY_MS = 4000;
+// Sau bấy lâu chưa có kết quả thì gọi song song thêm model kế tiếp.
+// flash thường trả lời ~1s (đo 12/2026) nên quá 3s là bất thường.
+const HEDGE_DELAY_MS = 3000;
 const MAX_PARALLEL_REQUESTS = 2;
-// Gemini tính token "suy nghĩ" vào maxOutputTokens -> cấp thêm cho model có thinking
-const GEMINI_THINKING_TOKEN_BUFFER = 1024;
-
-// Model reasoning ("nghĩ ngầm" trước khi trả JSON) hay ăn hết token budget rồi trả về
-// rỗng nếu maxTokens quá thấp -> cần cấp thêm buffer riêng cho nhóm này.
-const REASONING_MODEL_HINTS = ['r1', 'reasoning', 'qwq', 'thinking'];
-function isReasoningModel(model) {
-    const m = model.toLowerCase();
-    return REASONING_MODEL_HINTS.some(hint => m.includes(hint));
-}
 
 /**
  * Trích JSON hợp lệ ra khỏi phần text trả về của model, kể cả khi model:
@@ -194,184 +180,59 @@ function buildMessages(systemPrompt, userPrompt) {
     ];
 }
 
-/**
- * reasoning (OpenRouter, theo từng model trong pool): vd { enabled: false } để model
- * reasoning không "nghĩ ngầm" ăn hết max_tokens rồi trả về rỗng.
- */
-function callOpenAICompatible({ url, key, model, systemPrompt, userPrompt, jsonMode, maxTokens, temperature, timeoutMs, signal, reasoning, extraHeaders = {} }) {
-    const effectiveMaxTokens = jsonMode && isReasoningModel(model) ? Math.max(maxTokens, 800) : maxTokens;
+function callDeepSeek({ key, model, systemPrompt, userPrompt, jsonMode, maxTokens, temperature, timeoutMs, signal }) {
+    // DeepSeek yêu cầu prompt có chữ "json" khi dùng response_format json_object
+    const system = jsonMode && !/json/i.test(`${systemPrompt} ${userPrompt}`)
+        ? `${systemPrompt}
+Trả lời bằng đúng một đối tượng JSON.`.trim()
+        : systemPrompt;
     return postJsonWithRetry({
-        url,
+        url: 'https://api.deepseek.com/chat/completions',
         timeoutMs,
         signal,
-        headers: { 'Authorization': `Bearer ${key}`, ...extraHeaders },
+        headers: { 'Authorization': `Bearer ${key}` },
         body: {
             model,
-            messages: buildMessages(systemPrompt, userPrompt),
+            messages: buildMessages(system, userPrompt),
             temperature,
-            max_tokens: effectiveMaxTokens,
-            ...(reasoning ? { reasoning } : {}),
+            max_tokens: maxTokens,
+            thinking: { type: 'disabled' },
             ...(jsonMode ? { response_format: { type: 'json_object' } } : {})
         },
         extractText: data => data.choices?.[0]?.message?.content
     });
 }
 
-// Model Gemini đã từng báo không hỗ trợ thinkingLevel được cấu hình -> lần sau bỏ qua thinkingConfig
-const geminiThinkingUnsupported = new Set();
-
-/**
- * thinkingLevel (theo từng model trong pool):
- * - 'minimal': gần như không suy nghĩ -> nhanh nhất, toàn bộ maxTokens dành cho câu trả lời
- * - 'low' ...: vẫn suy nghĩ ít -> cấp thêm GEMINI_THINKING_TOKEN_BUFFER để không bị cắt cụt
- * - undefined: để mặc định của model (model không có thinking, vd flash-lite)
- */
-async function callGemini({ key, model, systemPrompt, userPrompt, jsonMode, maxTokens, temperature, timeoutMs, signal, thinkingLevel }) {
-    const useThinking = thinkingLevel && !geminiThinkingUnsupported.has(model);
-    const buffer = useThinking && thinkingLevel !== 'minimal' ? GEMINI_THINKING_TOKEN_BUFFER : 0;
-    const startedAt = Date.now();
-    const send = (withThinking, budgetMs) => postJsonWithRetry({
-        timeoutMs: budgetMs,
-        signal,
-        url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        headers: { 'x-goog-api-key': key },
-        body: {
-            ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
-            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            generationConfig: {
-                temperature,
-                maxOutputTokens: maxTokens + (withThinking ? buffer : 0),
-                ...(withThinking ? { thinkingConfig: { thinkingLevel } } : {}),
-                ...(jsonMode ? { responseMimeType: 'application/json' } : {})
-            }
-        },
-        // Gemini có thể trả finishReason MAX_TOKENS với parts rỗng; bỏ qua part "thought" nếu có
-        extractText: data => (data.candidates?.[0]?.content?.parts || [])
-            .filter(p => !p.thought && typeof p.text === 'string')
-            .map(p => p.text)
-            .join('')
-    });
-
-    try {
-        return await send(useThinking, timeoutMs);
-    } catch (err) {
-        // Model không hỗ trợ mức thinking này -> nhớ lại và gửi lại ngay không kèm thinkingConfig
-        if (useThinking && err.status === 400 && /thinking/i.test(err.body || '')) {
-            geminiThinkingUnsupported.add(model);
-            console.warn(`⚠️ [AI Gemini -> ${model}] không hỗ trợ thinkingLevel=${thinkingLevel}, bỏ cấu hình này.`);
-            const remaining = timeoutMs - (Date.now() - startedAt);
-            if (remaining >= MIN_ATTEMPT_TIME_MS) return send(false, remaining);
-        }
-        throw err;
-    }
-}
-
-function callCloudflare({ key, accountId, model, systemPrompt, userPrompt, maxTokens, temperature, timeoutMs, signal }) {
-    return postJsonWithRetry({
-        timeoutMs,
-        signal,
-        url: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
-        headers: { 'Authorization': `Bearer ${key}` },
-        body: { messages: buildMessages(systemPrompt, userPrompt), max_tokens: maxTokens, temperature },
-        extractText: data => {
-            const text = data.result?.response ?? data.result?.choices?.[0]?.message?.content;
-            return typeof text === 'object' && text !== null ? JSON.stringify(text) : text;
-        }
-    });
-}
-
 // ---------------------------------------------------------------------------
-// Fallback pool (theo free-chat-llm-api-fallback-pool.md, kiểm tra 12/11/2026)
+// Pool model DeepSeek
 // ---------------------------------------------------------------------------
 
 /**
  * Provider định nghĩa cách gọi + phạm vi quota:
- * - cooldownScope 'model'    : quota tính theo từng model (Gemini: theo project + model)
- * - cooldownScope 'provider' : quota chung cả tài khoản (OpenRouter: 20 RPM / 50 RPD cho mọi model :free)
+ * cooldownScope 'model': 429 chỉ khóa model đó.
  */
 const PROVIDERS = {
-    gemini: {
-        name: 'Gemini',
-        envKey: () => process.env.GEMINI_API_KEY,
+    deepseek: {
+        name: 'DeepSeek',
+        envKey: () => process.env.DEEPSEEK_API_KEY,
         cooldownScope: 'model',
-        call: (model, key, opts) => callGemini({ key, model, ...opts })
-    },
-    openrouter: {
-        name: 'OpenRouter',
-        envKey: () => process.env.OPENROUTER_API_KEY,
-        cooldownScope: 'provider',
-        call: (model, key, opts) => callOpenAICompatible({
-            url: 'https://openrouter.ai/api/v1/chat/completions',
-            key, model, ...opts,
-            extraHeaders: {
-                'HTTP-Referer': 'https://discordbot.org',
-                'X-Title': 'ThienThuHienGia_DiscordBot'
-            }
-        })
-    },
-    // Dự phòng cuối (free tier riêng, không nằm trong tài liệu pool)
-    cloudflare: {
-        name: 'Cloudflare Workers AI',
-        envKey: () => process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN,
-        cooldownScope: 'provider',
-        call: (model, key, opts) => {
-            const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID;
-            if (!accountId) throw new Error('Chưa cấu hình CLOUDFLARE_ACCOUNT_ID trong .env');
-            return callCloudflare({ key, accountId, model, ...opts });
-        }
-    },
-    cerebras: {
-        name: 'Cerebras',
-        envKey: () => process.env.CEREBRAS_API_KEY,
-        cooldownScope: 'provider',
-        call: (model, key, opts) => callOpenAICompatible({
-            url: 'https://api.cerebras.ai/v1/chat/completions',
-            key, model, ...opts
-        })
+        call: (model, key, opts) => callDeepSeek({ key, model, ...opts })
     }
 };
 
-// Thứ tự: model chat tổng quát mạnh nhất -> yếu nhất (model chuyên coding xếp sau
-// vì kém hợp chat). Chỉ dùng model miễn phí: Groq / SambaNova / DeepSeek / Chutes bị loại.
-// Tham số thứ 3 (tuỳ chọn) là cấu hình riêng của model, vd { thinkingLevel } cho Gemini.
-//
-// Benchmark 12/11/2026 với prompt Hiền Giả thật (~5.5k ký tự, maxTokens 500):
-// - gemini-3-flash-preview (minimal) ~3.6s | ernie-5.5-flash ~3.4s | gemini-3.1-flash-lite ~3.9s
-// - nemotron-3.5-super-vl: mặc định nghĩ hết token -> RỖNG; tắt reasoning còn ~1.3s
-// - nemotron-3-ultra: mặc định 15s rồi RỖNG; reasoning low ~7.7s -> xếp xuống dưới vì chậm
-// - gemini-3-flash-preview mặc định nghĩ ~480 token -> bị cắt cụt; gemini-3.8-flash không hỗ trợ 'minimal'
-// - Đã loại: qwen/qwen3.8-27b:free (404, bị gỡ), thinkingmachines/inkling-2-small:free
-//   (403 "only available on agentic harnesses")
-const NO_REASONING = { reasoning: { enabled: false } };
 const FALLBACK_POOL = [
-    ['gemini', 'gemini-3.8-flash', { thinkingLevel: 'low' }],
-    ['gemini', 'gemini-3-flash-preview', { thinkingLevel: 'minimal' }],
-    ['openrouter', 'baidu/ernie-5.5-flash-preview:free'],
-    ['openrouter', 'nvidia/nemotron-3.5-super-vl:free', NO_REASONING],
-    ['gemini', 'gemini-3.1-flash-lite'],
-    ['openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free', { reasoning: { effort: 'low' } }],
-    ['openrouter', 'dots-studio/dots-3-note-preview:free'],
-    ['openrouter', 'google/gemma-4-26b-a4b-it:free'],
-    ['cerebras', 'gpt-oss-120b'],
-    ['openrouter', 'poolside/laguna-s-2.1:free'],
-    ['openrouter', 'cohere/north-mini-code:free'],
-    ['openrouter', 'recursive/flint-v1.0:free'],
-    ['openrouter', 'nvidia/nemotron-3.5-lightning:free'],
-    ['cloudflare', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
-    ['openrouter', 'nvidia/nemotron-3-nano-omni:free'],
-    ['openrouter', 'poolside/laguna-xs-2.1:free'],
-    ['cloudflare', '@cf/meta/llama-3.1-8b-instruct'],
-    ['openrouter', 'liquid/lfm-3-1.7b:free'],
+    ['deepseek', 'deepseek-flash'],
+    ['deepseek', 'deepseek-v4-pro'],
 ].map(([provider, model, options = {}]) => ({ provider, model, options }));
 
 // Giới hạn số request thực sự gửi đi trong 1 lượt gọi (không retry vô hạn)
 const MAX_ATTEMPTS_PER_CALL = 8;
 
 const RATE_LIMIT_COOLDOWN_MS = 60 * 1000;
-// Model quá tải (503) / timeout thường kéo dài vài phút -> nghỉ lâu hơn để khỏi tốn thời gian thử lại
-const OVERLOAD_COOLDOWN_MS = 5 * 60 * 1000;
-const EMPTY_RESPONSE_COOLDOWN_MS = 10 * 60 * 1000;
-const AUTH_ERROR_COOLDOWN_MS = 30 * 60 * 1000;
+// Chỉ có một nhà cung cấp nên cooldown ngắn, tránh AI "câm" lâu sau một lỗi thoáng qua
+const OVERLOAD_COOLDOWN_MS = 30 * 1000;
+const EMPTY_RESPONSE_COOLDOWN_MS = 30 * 1000;
+const AUTH_ERROR_COOLDOWN_MS = 10 * 60 * 1000;
 const MODEL_NOT_FOUND_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 const MAX_TRANSIENT_COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -430,22 +291,16 @@ function handleTargetError(target, provider, err) {
         setCooldown(target.provider, cdModel, ms, daily ? 'hết quota ngày' : '429 rate limit');
         return !modelScoped;
     }
-    // OpenRouter trả 403 cho từng model bị hạn chế (vd "only available on agentic harnesses"),
-    // key sai thì là 401 -> 403 của OpenRouter chỉ khóa model đó, không khóa cả provider.
-    if (status === 403 && target.provider === 'openrouter') {
-        setCooldown(target.provider, target.model, MODEL_NOT_FOUND_COOLDOWN_MS, '403 - model bị hạn chế truy cập');
-        return false;
-    }
     if (status === 401 || status === 403) {
         setCooldown(target.provider, null, AUTH_ERROR_COOLDOWN_MS, `${status} - kiểm tra API key / quyền truy cập`);
         return true;
     }
     if (status === 402) {
-        setCooldown(target.provider, null, MODEL_NOT_FOUND_COOLDOWN_MS, '402 - hết credit / cần thanh toán');
+        setCooldown(target.provider, null, AUTH_ERROR_COOLDOWN_MS, '402 - hết số dư DeepSeek, cần nạp thêm');
         return true;
     }
     if (status === 404) {
-        setCooldown(target.provider, target.model, MODEL_NOT_FOUND_COOLDOWN_MS, '404 - model ID không tồn tại / hết free');
+        setCooldown(target.provider, target.model, MODEL_NOT_FOUND_COOLDOWN_MS, '404 - model ID không tồn tại');
         return false;
     }
     if (RETRYABLE_STATUSES.includes(status) || err.isTimeout) {
@@ -604,7 +459,6 @@ module.exports = {
     callMultiProviderAI,
     callMultiProviderAIJson,
     extractJsonObject,
-    isReasoningModel,
     FALLBACK_POOL,
     _cooldowns: cooldowns,
 };

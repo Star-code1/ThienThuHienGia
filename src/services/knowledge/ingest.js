@@ -1,6 +1,6 @@
 /**
  * Nạp kiến thức từ một nguồn (vd vnWiki) vào Qdrant.
- * - Chạy theo nhóm bài, gom đoạn của cả nhóm vào ít lần gọi embedding (tiết kiệm hạn mức Gemini).
+ * - Chạy theo nhóm bài, gom đoạn của cả nhóm vào ít lần gọi embedding (tiết kiệm hạn mức embedding).
  * - Có thể dừng giữa chừng rồi chạy lại: bài đã nạp sẽ được bỏ qua (mode 'new'),
  *   hoặc chỉ nạp lại bài có nội dung thay đổi (mode 'refresh').
  */
