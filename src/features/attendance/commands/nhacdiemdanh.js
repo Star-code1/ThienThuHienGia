@@ -1,5 +1,6 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 const Event = require('../models/Event');
+const { cardFromPayload, logoUrl } = require('../../../shared/ui/card');
 const {
   NOTIFICATION_CONFIG,
   notifyUnvotedMembers,
@@ -24,7 +25,7 @@ async function sendReminders(client, kind) {
 
   if (!event) {
     const channel = await client.channels.fetch(NOTIFICATION_CONFIG.REPORT_CHANNEL_ID);
-    await channel.send('❌ Không tìm thấy sự kiện bang chiến nào đang active trong kênh chỉ định.');
+    await channel.send(cardFromPayload({ content: '❌ Không tìm thấy sự kiện bang chiến nào đang active trong kênh chỉ định.' }, { logo: logoUrl(client) }));
     return;
   }
 

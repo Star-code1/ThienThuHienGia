@@ -3,7 +3,6 @@
  * giao diện câu trả lời, hiện chữ dần (Tiểu Hàn), lưu phiên, nút Hỏi tiếp / Phiên mới.
  */
 const {
-    EmbedBuilder,
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
@@ -13,6 +12,7 @@ const { generateSageResponseWithContext } = require('../../services/aiService');
 const { askTieuHan, StaminaExhaustedError } = require('../../services/tieuHanService');
 const sessions = require('../../services/aiSessionService');
 const { buildVoiceButtonsRow } = require('../../shared/voiceChannels');
+const { buildCard, cardText, logoUrl, GOLD, WINE } = require('../../shared/ui/card');
 const { SESSION_TTL_SECONDS } = require('../../shared/models/AiSession');
 
 const STREAM_EDIT_INTERVAL_MS = 1200;
@@ -21,14 +21,16 @@ const VOICE_QUESTION_RE = /voice|phòng (thoại|nói)|kênh (thoại|nói)|link
 const PERSONAS = {
     hiengia: {
         name: 'Thiên Thư Hiền Giả',
+        title: '🏯 THIÊN THƯ HIỀN GIẢ',
         command: '/hiengia',
-        color: 0x7289DA,
+        color: GOLD,
         footer: '☯️ Thiên Thư Hiền Giả',
         thinking: '🔮 *Hiền Giả đang suy ngẫm…*',
         errorText: '🧙‍♂️ Bản tôn đang nhập định bế quan, tạm thời chưa thể đáp lời đạo hữu. Thử lại sau ít khắc nhé!',
     },
     tieuhan: {
         name: 'Tiểu Hàn',
+        title: '❄️ TIỂU HÀN',
         command: '/tieuhan',
         color: 0x4FC3F7,
         footer: '❄️ Tiểu Hàn • wikinghichthuyhan.com',
@@ -45,48 +47,46 @@ const clip = (text, max) => {
 
 const quote = (question) => clip(question, 300).split('\n').map((l) => `> ${l}`).join('\n');
 
-/** Bỏ phần trích dẫn câu hỏi ở đầu mô tả embed, chỉ lấy câu trả lời. */
+const ANSWER_HEADING = '### 📜 Lời giải';
+
+/** Bỏ phần trích dẫn câu hỏi ở đầu mô tả embed (tin kiểu cũ), chỉ lấy câu trả lời. */
 function answerFromEmbedDescription(description) {
     return String(description || '').split('\n').filter((l) => !l.startsWith('> ')).join('\n').trim();
 }
 
-function buildEmbed({ bot, asker, question, body, turn, sources = [], state = 'done' }) {
-    const p = PERSONAS[bot];
-    const ttlHours = SESSION_TTL_SECONDS / 3600;
-    const footer = state === 'done'
-        ? `${p.footer} • Phiên: lượt ${turn} • tự xóa sau ${ttlHours} giờ không dùng`
-        : p.footer;
-    const embed = new EmbedBuilder()
-        .setColor(state === 'error' ? 0xE74C3C : p.color)
-        .setAuthor({ name: asker.header || `${asker.name} hỏi ${p.name}`, iconURL: asker.avatarURL })
-        .setDescription(clip(`${quote(question)}\n\n${body}`, 4096))
-        .setFooter({ text: footer });
-    if (state === 'done') embed.setTimestamp();
-    if (sources.length > 0) {
-        embed.addFields({
-            name: '📚 Xem thêm',
-            value: clip(sources.map((s) => `• [${clip(s.title, 80)}](${s.url})`).join('\n'), 1024),
-        });
-    }
-    return embed;
+/** Câu trả lời của AI trong một tin (thẻ mới hoặc embed cũ). */
+function answerFromMessage(message) {
+    const text = cardText(message);
+    const at = text.indexOf(ANSWER_HEADING);
+    if (at === -1) return answerFromEmbedDescription(message?.embeds?.[0]?.description);
+    // Bỏ phần chân thẻ (các dòng nhỏ -#) và mục "Xem thêm"
+    return text.slice(at + ANSWER_HEADING.length).split('\n### 📚')[0].split('\n-#')[0].trim();
 }
 
-// Các embed cùng url được Discord gộp thành một khung nhiều ảnh
-const GALLERY_URL = 'https://discord.com';
-
-/** Embed trả lời + ảnh được hỏi (tệp đã đính kèm trong tin). */
-function buildEmbeds({ imageNames = [], ...options }) {
-    const main = buildEmbed(options);
-    if (imageNames.length === 0) return [main];
-    main.setImage(`attachment://${imageNames[0]}`);
-    if (imageNames.length === 1) return [main];
-    main.setURL(GALLERY_URL);
-    return [main, ...imageNames.slice(1).map((n) => new EmbedBuilder().setURL(GALLERY_URL).setImage(`attachment://${n}`))];
+function buildAnswerCard({ bot, asker, question, body, turn, sources = [], state = 'done', imageNames = [], rows = [], logo = null, edit = false }) {
+    const p = PERSONAS[bot];
+    const ttlHours = SESSION_TTL_SECONDS / 3600;
+    const turnText = state === 'done' && turn ? ` · lượt ${turn}` : '';
+    return buildCard({
+        accent: state === 'error' ? WINE : p.color,
+        logo,
+        title: p.title,
+        subtitle: `${asker.header || `${asker.name} thỉnh giáo`}${turnText}`,
+        quote: quote(question),
+        sections: [
+            `${ANSWER_HEADING}\n${body}`,
+            sources.length ? `### 📚 Xem thêm\n${sources.map((s) => `• [${clip(s.title, 80)}](${s.url})`).join('\n')}` : '',
+        ],
+        images: imageNames.map((n) => `attachment://${n}`),
+        footer: state === 'done' ? `❖ ${p.footer} • phiên tự xóa sau ${ttlHours} giờ không dùng` : `❖ ${p.footer}`,
+        rows,
+        edit,
+    });
 }
 
 function buildButtons({ bot, ownerId, question }) {
     const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`ai:more:${bot}:${ownerId}`).setLabel('Hỏi tiếp').setEmoji('💬').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`ai:more:${bot}:${ownerId}`).setLabel('Hỏi tiếp').setEmoji('💬').setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId(`ai:reset:${bot}:${ownerId}`).setLabel('Phiên mới').setEmoji('🧹').setStyle(ButtonStyle.Secondary)
     );
     if (PERSONAS[bot].siteUrl) {
@@ -176,10 +176,10 @@ async function runTurn({ bot, key, question, asker, send, edit, images = [] }) {
     const p = PERSONAS[bot];
 
     const imageNames = images.map((i) => i.fileName);
-    const view = (options) => buildEmbeds({ bot, asker, question, imageNames, ...options });
+    const logo = logoUrl(require('../../core/client'));
+    const view = (options) => buildAnswerCard({ bot, asker, question, imageNames, logo, edit: true, ...options });
     const message = await send({
-        embeds: view({ body: p.thinking, state: 'thinking' }),
-        components: [],
+        ...view({ body: p.thinking, state: 'thinking', edit: false }),
         ...(images.length ? { files: images.map((i) => new AttachmentBuilder(i.buffer, { name: i.fileName })) } : {}),
     });
 
@@ -191,7 +191,7 @@ async function runTurn({ bot, key, question, asker, send, edit, images = [] }) {
         latest = text;
         if (editing || Date.now() - lastEdit < STREAM_EDIT_INTERVAL_MS) return;
         lastEdit = Date.now();
-        editing = edit({ embeds: view({ body: `${latest} ▌`, state: 'streaming' }) })
+        editing = edit(view({ body: `${latest} ▌`, state: 'streaming' }))
             .catch(() => {})
             .finally(() => { editing = null; });
     };
@@ -199,20 +199,14 @@ async function runTurn({ bot, key, question, asker, send, edit, images = [] }) {
     try {
         const { answer, sources } = await generate(bot, { question, history, key, displayName: asker.name, onDelta, images: images.map((i) => i.dataUrl) });
         await editing;
-        await edit({
-            embeds: view({ body: answer, turn, sources }),
-            components: buildButtons({ bot, ownerId: key.userId, question }),
-        });
+        await edit(view({ body: answer, turn, sources, rows: buildButtons({ bot, ownerId: key.userId, question }) }));
         const asked = images.length ? `${question} [kèm ${images.length} ảnh]` : question;
         await sessions.appendTurn(key, { question: asked, answer, messageId: message?.id }).catch((e) => console.warn('[AI Session] Lỗi lưu phiên:', e.message));
     } catch (err) {
         console.error(`❌ [${bot}] Lỗi trả lời:`, err.message);
         await editing;
-        await edit({
-            embeds: view({ body: latest ? `${latest}\n\n*(bị ngắt giữa chừng)*` : p.errorText, state: 'error' }),
-            components: [],
-        }).catch(() => {});
+        await edit(view({ body: latest ? `${latest}\n\n*(bị ngắt giữa chừng)*` : p.errorText, state: 'error' })).catch(() => {});
     }
 }
 
-module.exports = { PERSONAS, runTurn, generate, refillText, buildEmbed, buildEmbeds, buildButtons, answerFromEmbedDescription, VOICE_QUESTION_RE };
+module.exports = { PERSONAS, runTurn, generate, refillText, buildAnswerCard, buildButtons, answerFromMessage, answerFromEmbedDescription, VOICE_QUESTION_RE };

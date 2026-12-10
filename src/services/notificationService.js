@@ -11,6 +11,7 @@ const {
   COLORS,
 } = require('./notificationEmbeds');
 const { buildVoiceButtonsRow } = require('../shared/voiceChannels');
+const { cardFromPayload, logoUrl } = require('../shared/ui/card');
 
 const NOTIFICATION_CONFIG = {
   TARGET_ROLE_ID: process.env.TARGET_ROLE_ID || '1438967271149146302',
@@ -51,7 +52,7 @@ async function sendDirectMessage(client, userId, payload) {
       console.warn(`[DM Service] Không tìm thấy user: ${userId}`);
       return { success: false, reason: 'User not found' };
     }
-    const sentMsg = await user.send(payload);
+    const sentMsg = await user.send(cardFromPayload(payload, { logo: logoUrl(client) }));
     return { success: true, messageId: sentMsg?.id, channelId: sentMsg?.channelId };
   } catch (error) {
     // Error 50007: Cannot send messages to this user (DM disabled / bot blocked)
@@ -75,7 +76,7 @@ async function editDirectMessage(client, userId, messageId, payload) {
     if (!message) {
       return { success: false, reason: 'Message not found' };
     }
-    const updatedMsg = await message.edit(payload);
+    const updatedMsg = await message.edit(cardFromPayload(payload, { logo: logoUrl(client), edit: true }));
     return { success: true, messageId: updatedMsg.id, channelId: updatedMsg.channelId };
   } catch (error) {
     console.warn(`[DM Service] Không thể sửa DM ${messageId} của ${userId}: ${error.message}`);
@@ -163,7 +164,7 @@ async function sendNotificationReport(client, { typeTitle, eventTitle, total, se
       });
     }
 
-    await channel.send({ embeds: [embed] });
+    await channel.send(cardFromPayload({ embeds: [embed] }, { logo: logoUrl(client) }));
     console.log(`[Notification Report] 📨 Đã gửi phản hồi báo cáo tới kênh ${reportChannelId} (Sent: ${sent}, Failed: ${failed})`);
   } catch (err) {
     console.error(`[Notification Report] ❌ Lỗi khi gửi phản hồi tới kênh:`, err.message);
@@ -670,7 +671,7 @@ async function logCommandUsage(client, interaction, error = null) {
       });
     }
 
-    await channel.send({ embeds: [embed] });
+    await channel.send(cardFromPayload({ embeds: [embed] }, { logo: logoUrl(client) }));
   } catch (err) {
     console.error('[Command Logger] Lỗi khi gửi log command:', err.message);
   }

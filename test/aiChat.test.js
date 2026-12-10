@@ -23,7 +23,8 @@ mock('../src/services/aiService.js', {
 });
 
 const { parseSseLine, askTieuHan, StaminaExhaustedError } = require('../src/services/tieuHanService');
-const { runTurn, answerFromEmbedDescription, generate } = require('../src/features/ai-chat/chatFlow');
+const { runTurn, answerFromEmbedDescription, answerFromMessage, generate } = require('../src/features/ai-chat/chatFlow');
+const { cardText } = require('../src/shared/ui/card');
 
 /** fetch giả trả về luồng SSE, cố tình cắt ngang giữa các dòng */
 function mockSseFetch(pieces, captured = {}, links = null) {
@@ -85,14 +86,15 @@ test('runTurn (Tiểu Hàn): gửi tin chờ, sửa thành câu trả lời có 
     } finally {
         global.fetch = orig;
     }
-    assert.match(sent.embeds[0].toJSON().description, /Tiểu Hàn đang lật sách/);
+    assert.match(cardText(sent), /Tiểu Hàn đang lật sách/);
     assert.deepStrictEqual(captured.body.messages.map((m) => m.content), ['Build Tố Vấn?', '3 Kim 3 Thủy', 'Còn thần khí?']);
 
     const final = edits.at(-1);
-    const e = final.embeds[0].toJSON();
-    assert.match(e.description, /^> Còn thần khí\?\n\nThần Khí Thanh Phong$/);
-    assert.match(e.footer.text, /lượt 3/);
-    const ids = final.components[0].toJSON().components.map((b) => b.custom_id || b.url);
+    assert.match(cardText(final), /> Còn thần khí\?/);
+    assert.match(cardText(final), /lượt 3/);
+    assert.strictEqual(answerFromMessage(final), 'Thần Khí Thanh Phong', 'đọc lại được câu trả lời từ thẻ');
+    const row = final.components[0].toJSON().components.find((c) => c.type === 1);
+    const ids = row.components.map((b) => b.custom_id || b.url);
     assert.deepStrictEqual(ids, ['ai:more:tieuhan:u1', 'ai:reset:tieuhan:u1', 'https://wikinghichthuyhan.com']);
     assert.deepStrictEqual(calls.at(-1), { key, question: 'Còn thần khí?', answer: 'Thần Khí Thanh Phong', messageId: 'msg1' });
 });
@@ -114,8 +116,8 @@ test('runTurn: API lỗi thì hiện thông báo lỗi, không lưu phiên', asy
     } finally {
         global.fetch = orig;
     }
-    assert.match(edits.at(-1).embeds[0].toJSON().description, /bận chút xíu/);
-    assert.deepStrictEqual(edits.at(-1).components, []);
+    assert.match(cardText(edits.at(-1)), /bận chút xíu/);
+    assert.ok(!edits.at(-1).components[0].toJSON().components.some((c) => c.type === 1), 'lỗi thì không có nút');
     assert.strictEqual(calls.length, before);
 });
 

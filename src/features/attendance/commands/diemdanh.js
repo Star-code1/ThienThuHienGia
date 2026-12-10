@@ -1,6 +1,7 @@
 const { SlashCommandBuilder, ChannelType } = require('discord.js');
 const Event = require('../models/Event');
 const { buildEventMessage } = require('../builders/attendanceEmbed');
+const { logoUrl } = require('../../../shared/ui/card');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -38,7 +39,7 @@ module.exports = {
     }
 
     const msg = await targetChannel.send(
-      buildEventMessage({ title, date: ngay, time: gio, eventId: 'TEMP', attendees: [] })
+      buildEventMessage({ title, date: ngay, time: gio, eventId: 'TEMP', attendees: [], logo: logoUrl(interaction.client) })
     );
 
     await Event.create({
@@ -51,7 +52,7 @@ module.exports = {
     });
 
     await msg.edit(
-      buildEventMessage({ title, date: ngay, time: gio, eventId: msg.id, attendees: [] })
+      buildEventMessage({ title, date: ngay, time: gio, eventId: msg.id, attendees: [], logo: logoUrl(interaction.client), edit: true })
     );
 
     await interaction.editReply(`✅ Đã tạo sự kiện điểm danh: **${title}**`);

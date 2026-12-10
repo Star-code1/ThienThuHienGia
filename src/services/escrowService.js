@@ -14,6 +14,7 @@
 const crypto = require('node:crypto');
 const GameEscrow = require('../shared/models/GameEscrow');
 const UserProfile = require('../shared/models/UserProfile');
+const { cardFromPayload, logoUrl } = require('../shared/ui/card');
 
 const COMPENSATION = 10_000;
 const HEARTBEAT_MS = 60_000;
@@ -116,13 +117,13 @@ async function notify(client, userId, channelId, text) {
     if (!client) return;
     try {
         const user = await client.users.fetch(userId);
-        await user.send(text);
+        await user.send(cardFromPayload({ content: text }, { logo: logoUrl(client) }));
         return;
     } catch (_) { /* DM đóng → thử báo ở kênh */ }
     if (!channelId) return;
     try {
         const channel = await client.channels.fetch(channelId);
-        await channel.send({ content: `<@${userId}>\n${text}`, allowedMentions: { users: [userId] } });
+        await channel.send(cardFromPayload({ content: `<@${userId}>\n${text}`, allowedMentions: { users: [userId] } }, { logo: logoUrl(client) }));
     } catch (err) {
         console.warn(`⚠️ [Escrow] Không báo được tin cho ${userId}:`, err.message);
     }

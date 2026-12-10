@@ -1,6 +1,7 @@
 const Attendance = require('./models/Attendance');
 const Event = require('./models/Event');
 const { buildEventMessage } = require('./builders/attendanceEmbed');
+const { logoUrl } = require('../../shared/ui/card');
 
 /**
  * Upsert attendance record cho user
@@ -36,6 +37,8 @@ async function refreshEventMessage(client, eventId, messageId) {
   if (!event) return;
 
   const payload = buildEventMessage({
+    logo:      logoUrl(client),
+    edit:      true,
     title:     event.title,
     date:      event.date ? event.date.toLocaleDateString('vi-VN', { day: 'numeric', month: 'long', year: 'numeric' }) : '—',
     time:      event.time,

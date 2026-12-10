@@ -9,6 +9,7 @@
  */
 const BotState = require('../shared/models/BotState');
 const UserProfile = require('../shared/models/UserProfile');
+const { cardFromPayload, logoUrl } = require('../shared/ui/card');
 
 const RESTART_GIFT = 10_000;
 const COOLDOWN_MS = Number(process.env.RESTART_GIFT_COOLDOWN_MS) || 30 * 60_000;
@@ -59,7 +60,7 @@ async function grantRestartGift(client, { now = Date.now() } = {}) {
     if (client && channelId && count > 0) {
         try {
             const channel = await client.channels.fetch(channelId);
-            await channel.send({ content: buildNotice(count), allowedMentions: { parse: [] } });
+            await channel.send(cardFromPayload({ content: buildNotice(count) }, { logo: logoUrl(client) }));
         } catch (err) {
             console.warn('⚠️ [RestartGift] Không gửi được thông báo:', err.message);
         }

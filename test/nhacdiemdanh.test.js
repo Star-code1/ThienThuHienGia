@@ -52,5 +52,5 @@ test('không có sự kiện active -> báo vào kênh báo cáo', { timeout: 20
   await command.execute(makeInteraction(), client);
   await flush(); await flush();
   assert.strictEqual(calls.reports.length, 1);
-  assert.match(calls.reports[0], /Không tìm thấy sự kiện/);
+  assert.match(require('../src/shared/ui/card').cardText(calls.reports[0]), /Không tìm thấy sự kiện/);
 });

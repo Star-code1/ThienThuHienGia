@@ -1,3 +1,4 @@
+const { cardText } = require('../src/shared/ui/card');
 // Xì Dách & Poker: tiền được giữ ngay khi vào bàn, hoàn đủ khi rời/huỷ, và tổng tiền luôn được bảo toàn.
 process.env.GAME_DRAIN_MS = '300'; // tắt êm chỉ chờ ngắn trong test
 const test = require('node:test');
@@ -257,11 +258,11 @@ test('bot sập giữa ván → hoàn tiền + đền bù 10.000 và báo tin ch
     assert.equal(balances.get('b'), 1000 + escrowService.COMPENSATION);
     assert.equal(fakeEscrow.docs.length, 0);
     assert.equal(dms.length, 1);
-    assert.match(dms[0][1], /Xì Dách/);
-    assert.match(dms[0][1], /Poker/);
-    assert.match(dms[0][1], /10\.000/);
+    assert.match(cardText(dms[0][1]), /Xì Dách/);
+    assert.match(cardText(dms[0][1]), /Poker/);
+    assert.match(cardText(dms[0][1]), /10\.000/);
     assert.equal(channelMsgs.length, 1);                                  // b đóng DM → báo ở kênh
-    assert.match(channelMsgs[0].content, /<@b>/);
+    assert.match(cardText(channelMsgs[0]), /<@b>/);
 
     assert.equal(await escrowService.recoverStale(client), 0);            // không trả lần hai
     assert.equal(balances.get('a'), 5000 + escrowService.COMPENSATION);

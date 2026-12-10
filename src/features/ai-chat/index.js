@@ -10,7 +10,7 @@ const {
     ActionRowBuilder,
     Events,
 } = require('discord.js');
-const { PERSONAS, runTurn, answerFromEmbedDescription } = require('./chatFlow');
+const { PERSONAS, runTurn, answerFromMessage } = require('./chatFlow');
 const sessions = require('../../services/aiSessionService');
 const { getDisplayName, resolveUserMentions } = require('../../shared/utils/nameHelper');
 const { pickImages, loadImages, readMention } = require('./images');
@@ -122,7 +122,7 @@ const onReplyToAi = {
             const own = await sessions.getSession(key).catch(() => null);
             if (!own?.messageIds?.includes(refId)) {
                 const ref = await message.channel.messages.fetch(refId).catch(() => null);
-                const answer = answerFromEmbedDescription(ref?.embeds?.[0]?.description);
+                const answer = answerFromMessage(ref);
                 if (answer) await sessions.seedAssistantMessage(key, answer).catch(() => {});
             }
         }

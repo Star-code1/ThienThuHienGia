@@ -1,5 +1,6 @@
 const { EmbedBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { CLASSES, DIVIDER } = require('../constants');
+const { cardFromPayload, logoUrl } = require('../../../shared/ui/card');
 
 function progressBar(current, max = 60) {
   const filled = Math.min(current, max);
@@ -141,7 +142,8 @@ function buildEventMessage(opts) {
     new ButtonBuilder().setCustomId(`btn_cancel:${eventId}`).setLabel('Huỷ điểm danh').setStyle(ButtonStyle.Primary).setEmoji('🔄'),
   );
 
-  return { embeds: [embed], components: [row1, row2, row3] };
+  // edit: true để cả tin cũ (dạng embed) được nâng cấp thành thẻ khi có người điểm danh
+  return cardFromPayload({ embeds: [embed], components: [row1, row2, row3] }, { logo: opts.logo, edit: opts.edit });
 }
 
 module.exports = { buildEventMessage, progressBar };

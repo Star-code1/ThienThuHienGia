@@ -105,10 +105,8 @@ test('DeepSeek nhận ảnh trong nội dung người dùng', async () => {
     } finally { global.fetch = original; process.env.DEEPSEEK_API_KEY = env; _cooldowns.clear(); }
 });
 
-test('khung trả lời hiện ảnh được hỏi', () => {
-    const embeds = chatFlow.buildEmbeds({ bot: 'hiengia', asker: { name: 'A', avatarURL: 'https://x/a.png' }, question: 'q', body: 'b', turn: 1, imageNames: ['anh1.png', 'anh2.png'] }).map((e) => e.toJSON());
-    assert.strictEqual(embeds.length, 2);
-    assert.strictEqual(embeds[0].image.url, 'attachment://anh1.png');
-    assert.strictEqual(embeds[1].image.url, 'attachment://anh2.png');
-    assert.strictEqual(embeds[0].url, embeds[1].url, 'cùng url để Discord gộp thành một khung ảnh');
+test('thẻ trả lời hiện ảnh được hỏi', () => {
+    const card = chatFlow.buildAnswerCard({ bot: 'hiengia', asker: { name: 'A' }, question: 'q', body: 'b', turn: 1, imageNames: ['anh1.png', 'anh2.png'] });
+    const gallery = card.components[0].toJSON().components.find((c) => c.type === 12);
+    assert.deepStrictEqual(gallery.items.map((i) => i.media.url), ['attachment://anh1.png', 'attachment://anh2.png']);
 });
