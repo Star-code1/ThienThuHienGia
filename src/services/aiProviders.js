@@ -173,14 +173,17 @@ async function postJsonWithRetry({ url, headers, body, extractText, timeoutMs = 
     throw lastErr;
 }
 
-function buildMessages(systemPrompt, userPrompt) {
+function buildMessages(systemPrompt, userPrompt, images = []) {
+    const content = images.length
+        ? [{ type: 'text', text: userPrompt }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))]
+        : userPrompt;
     return [
         ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
-        { role: 'user', content: userPrompt }
+        { role: 'user', content }
     ];
 }
 
-function callDeepSeek({ key, model, systemPrompt, userPrompt, jsonMode, maxTokens, temperature, timeoutMs, signal }) {
+function callDeepSeek({ key, model, systemPrompt, userPrompt, images, jsonMode, maxTokens, temperature, timeoutMs, signal }) {
     // DeepSeek yêu cầu prompt có chữ "json" khi dùng response_format json_object
     const system = jsonMode && !/json/i.test(`${systemPrompt} ${userPrompt}`)
         ? `${systemPrompt}
@@ -193,7 +196,7 @@ Trả lời bằng đúng một đối tượng JSON.`.trim()
         headers: { 'Authorization': `Bearer ${key}` },
         body: {
             model,
-            messages: buildMessages(system, userPrompt),
+            messages: buildMessages(system, userPrompt, images),
             temperature,
             max_tokens: maxTokens,
             thinking: { type: 'disabled' },
@@ -328,10 +331,10 @@ function handleTargetError(target, provider, err) {
  * hợp lệ thắng, các request còn lại bị hủy.
  */
 function callMultiProviderAI({
-    systemPrompt = '', userPrompt, jsonMode = false, maxTokens = 250, temperature = 0.3,
+    systemPrompt = '', userPrompt, images = [], jsonMode = false, maxTokens = 250, temperature = 0.3,
     deadlineMs = DEFAULT_CALL_DEADLINE_MS, hedgeDelayMs = HEDGE_DELAY_MS
 }) {
-    const baseOpts = { systemPrompt, userPrompt, jsonMode, maxTokens, temperature };
+    const baseOpts = { systemPrompt, userPrompt, images, jsonMode, maxTokens, temperature };
     const errorLog = [];
     const skippedProviders = new Set();
     const startedAt = Date.now();

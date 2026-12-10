@@ -13,16 +13,30 @@ const {
 const { PERSONAS, runTurn, answerFromEmbedDescription } = require('./chatFlow');
 const sessions = require('../../services/aiSessionService');
 const { getDisplayName, resolveUserMentions } = require('../../shared/utils/nameHelper');
+const { pickImages, loadImages, readMention } = require('./images');
+
+const IMAGE_ONLY_QUESTION = 'Xem ảnh và trả lời giúp.';
+const IMAGE_ERROR = '⚠️ Hiền Giả không tải được ảnh, đạo hữu gửi lại giúp nhé.';
 
 const keyFor = (ctx, userId, bot) => ({ guildId: ctx.guildId || 'dm', channelId: ctx.channelId, userId, bot });
 const askerOf = (ctx, user) => ({ name: getDisplayName(ctx), avatarURL: user.displayAvatarURL() });
 
 /** Hỏi từ slash command hoặc form (interaction đã/chưa defer đều được). */
-async function askFromInteraction(bot, interaction, rawQuestion) {
-    const question = resolveUserMentions(interaction, rawQuestion).trim();
+async function askFromInteraction(bot, interaction, rawQuestion, attachments = []) {
+    const question = resolveUserMentions(interaction, rawQuestion || '').trim() || (attachments.length ? IMAGE_ONLY_QUESTION : '');
     if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
+
+    let images = [];
+    if (attachments.length) {
+        // Gửi tin tạm ngay (tải + đăng lại ảnh có thể quá 3 giây)
+        await interaction.fetchReply().catch(() => {});
+        images = await loadImages(attachments).catch((e) => { console.warn('[AI] Lỗi tải ảnh:', e.message); return null; });
+        if (!images) return interaction.editReply(IMAGE_ERROR);
+    }
+
     await runTurn({
         bot,
+        images,
         key: keyFor(interaction, interaction.user.id, bot),
         question,
         asker: askerOf(interaction, interaction.user),
@@ -84,19 +98,23 @@ async function handleAiInteraction(interaction) {
     }
 }
 
-/** Reply vào câu trả lời của bot → hỏi tiếp trong phiên. */
+const mentionOf = (message) => readMention(message.content, message.client?.user?.id, message.guild?.members?.me?.roles?.botRole?.id);
+
+/** Reply vào câu trả lời của bot → hỏi tiếp trong phiên (Hiền Giả đọc được cả ảnh). */
 const onReplyToAi = {
     name: Events.MessageCreate,
     async execute(message) {
         if (!message.guild || message.author.bot || !message.reference?.messageId) return;
-        const rawQuestion = (message.content || '').trim();
-        if (!rawQuestion) return;
+        const rawQuestion = mentionOf(message).text.trim();
+        const attachments = pickImages(message);
+        if (!rawQuestion && !attachments.length) return;
 
         const refId = message.reference.messageId;
         const source = await sessions.findByMessageId(refId).catch(() => null);
         if (!source) return;
 
         const bot = source.bot;
+        if (!rawQuestion && bot !== 'hiengia') return;
         const key = keyFor(message, message.author.id, bot);
 
         // Người khác reply vào câu trả lời → mở phiên riêng, mang theo câu trả lời đó làm ngữ cảnh
@@ -111,12 +129,71 @@ const onReplyToAi = {
 
         let sent = null;
         await message.channel.sendTyping().catch(() => {});
+        let images = [];
+        if (bot === 'hiengia' && attachments.length) {
+            images = await loadImages(attachments).catch((e) => { console.warn('[AI] Lỗi tải ảnh:', e.message); return null; });
+            if (!images) return message.reply(IMAGE_ERROR);
+        }
         await runTurn({
             bot,
             key,
-            question: resolveUserMentions(message, rawQuestion),
+            images,
+            question: resolveUserMentions(message, rawQuestion) || IMAGE_ONLY_QUESTION,
             asker: { name: getDisplayName(message), avatarURL: message.author.displayAvatarURL() },
             send: async (payload) => (sent = await message.reply({ ...payload, allowedMentions: { repliedUser: false } })),
+            edit: (payload) => sent.edit(payload),
+        });
+    },
+};
+
+/**
+ * Reply tin của người khác + tag bot → Hiền Giả trả lời giúp, ngay dưới tin của người đó.
+ * (Lệnh "/" không mang theo tin đang reply nên dùng tag.)
+ */
+const onMentionHelp = {
+    name: Events.MessageCreate,
+    mentionTrigger: true,
+    async execute(message) {
+        if (!message.guild || message.author.bot || !message.reference?.messageId) return;
+        const { mentioned, text } = mentionOf(message);
+        if (!mentioned) return;
+
+        const refId = message.reference.messageId;
+        // Reply vào câu trả lời của AI đã có onReplyToAi lo
+        if (await sessions.findByMessageId(refId).catch(() => null)) return;
+        const ref = await message.channel.messages.fetch(refId).catch(() => null);
+        if (!ref) return;
+
+        const refText = resolveUserMentions(ref, ref.content || '').trim();
+        const attachments = pickImages(ref, message);
+        if (!refText && !attachments.length) {
+            return message.reply('🔮 Tin này không có chữ hay ảnh để Hiền Giả đọc.');
+        }
+
+        await message.channel.sendTyping().catch(() => {});
+        let images = [];
+        if (attachments.length) {
+            images = await loadImages(attachments).catch((e) => { console.warn('[AI] Lỗi tải ảnh:', e.message); return null; });
+            if (!images) return message.reply(IMAGE_ERROR);
+        }
+
+        const askerName = getDisplayName(message);
+        const targetName = getDisplayName(ref);
+        const note = resolveUserMentions(message, text).trim();
+        const question = [
+            `Trả lời giúp ${targetName}: ${refText || IMAGE_ONLY_QUESTION}`,
+            note ? `Lời dặn của ${askerName}: ${note}` : '',
+        ].filter(Boolean).join('\n');
+
+        let sent = null;
+        const reply = (payload) => ref.reply(payload).catch(() => message.reply(payload)); // tin gốc có thể đã bị xoá
+        await runTurn({
+            bot: 'hiengia',
+            key: keyFor(message, message.author.id, 'hiengia'),
+            images,
+            question,
+            asker: { name: askerName, header: `${askerName} nhờ Thiên Thư Hiền Giả đáp ${targetName}`, avatarURL: message.author.displayAvatarURL() },
+            send: async (payload) => (sent = await reply(payload)),
             edit: (payload) => sent.edit(payload),
         });
     },
@@ -125,6 +202,6 @@ const onReplyToAi = {
 module.exports = {
     commands: [tieuhanCommand],
     interactions: { ai: handleAiInteraction },
-    events: [onReplyToAi],
+    events: [onReplyToAi, onMentionHelp],
     askFromInteraction,
 };

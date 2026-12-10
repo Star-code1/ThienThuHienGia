@@ -7,6 +7,7 @@ const {
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
+    AttachmentBuilder,
 } = require('discord.js');
 const { generateSageResponseWithContext } = require('../../services/aiService');
 const { askTieuHan, StaminaExhaustedError } = require('../../services/tieuHanService');
@@ -57,7 +58,7 @@ function buildEmbed({ bot, asker, question, body, turn, sources = [], state = 'd
         : p.footer;
     const embed = new EmbedBuilder()
         .setColor(state === 'error' ? 0xE74C3C : p.color)
-        .setAuthor({ name: `${asker.name} hỏi ${p.name}`, iconURL: asker.avatarURL })
+        .setAuthor({ name: asker.header || `${asker.name} hỏi ${p.name}`, iconURL: asker.avatarURL })
         .setDescription(clip(`${quote(question)}\n\n${body}`, 4096))
         .setFooter({ text: footer });
     if (state === 'done') embed.setTimestamp();
@@ -68,6 +69,19 @@ function buildEmbed({ bot, asker, question, body, turn, sources = [], state = 'd
         });
     }
     return embed;
+}
+
+// Các embed cùng url được Discord gộp thành một khung nhiều ảnh
+const GALLERY_URL = 'https://discord.com';
+
+/** Embed trả lời + ảnh được hỏi (tệp đã đính kèm trong tin). */
+function buildEmbeds({ imageNames = [], ...options }) {
+    const main = buildEmbed(options);
+    if (imageNames.length === 0) return [main];
+    main.setImage(`attachment://${imageNames[0]}`);
+    if (imageNames.length === 1) return [main];
+    main.setURL(GALLERY_URL);
+    return [main, ...imageNames.slice(1).map((n) => new EmbedBuilder().setURL(GALLERY_URL).setImage(`attachment://${n}`))];
 }
 
 function buildButtons({ bot, ownerId, question }) {
@@ -110,8 +124,9 @@ function refillText(nextRefillAt) {
     return m ? `~${h} giờ ${m} phút nữa` : `~${h} giờ nữa`;
 }
 
-async function sageAnswer({ question, history, key, displayName }) {
+async function sageAnswer({ question, history, key, displayName, images }) {
     return generateSageResponseWithContext({
+        images,
         question,
         guildId: key.guildId,
         channelId: key.channelId,
@@ -121,9 +136,9 @@ async function sageAnswer({ question, history, key, displayName }) {
 }
 
 /** Gọi AI tương ứng. onDelta chỉ có với Tiểu Hàn (hiện chữ dần). */
-async function generate(bot, { question, history, key, displayName, onDelta }) {
+async function generate(bot, { question, history, key, displayName, onDelta, images }) {
     if (bot !== 'tieuhan') {
-        return sageAnswer({ question, history, key, displayName });
+        return sageAnswer({ question, history, key, displayName, images });
     }
 
     // Chỉ dùng cache cho câu hỏi mới (không có lịch sử) để tránh trả lời lệch ngữ cảnh phiên
@@ -154,13 +169,19 @@ async function generate(bot, { question, history, key, displayName, onDelta }) {
  * @param send  (payload) => Promise<Message>  gửi tin đầu tiên (đang suy nghĩ)
  * @param edit  (payload) => Promise<any>      sửa tin đó
  */
-async function runTurn({ bot, key, question, asker, send, edit }) {
+async function runTurn({ bot, key, question, asker, send, edit, images = [] }) {
     const session = await sessions.getSession(key).catch(() => null);
     const history = session?.messages || [];
     const turn = (session?.turns || 0) + 1;
     const p = PERSONAS[bot];
 
-    const message = await send({ embeds: [buildEmbed({ bot, asker, question, body: p.thinking, state: 'thinking' })], components: [] });
+    const imageNames = images.map((i) => i.fileName);
+    const view = (options) => buildEmbeds({ bot, asker, question, imageNames, ...options });
+    const message = await send({
+        embeds: view({ body: p.thinking, state: 'thinking' }),
+        components: [],
+        ...(images.length ? { files: images.map((i) => new AttachmentBuilder(i.buffer, { name: i.fileName })) } : {}),
+    });
 
     // Hiện chữ dần: gom lại, tối đa 1 lần sửa mỗi STREAM_EDIT_INTERVAL_MS
     let latest = '';
@@ -170,27 +191,28 @@ async function runTurn({ bot, key, question, asker, send, edit }) {
         latest = text;
         if (editing || Date.now() - lastEdit < STREAM_EDIT_INTERVAL_MS) return;
         lastEdit = Date.now();
-        editing = edit({ embeds: [buildEmbed({ bot, asker, question, body: `${latest} ▌`, state: 'streaming' })] })
+        editing = edit({ embeds: view({ body: `${latest} ▌`, state: 'streaming' }) })
             .catch(() => {})
             .finally(() => { editing = null; });
     };
 
     try {
-        const { answer, sources } = await generate(bot, { question, history, key, displayName: asker.name, onDelta });
+        const { answer, sources } = await generate(bot, { question, history, key, displayName: asker.name, onDelta, images: images.map((i) => i.dataUrl) });
         await editing;
         await edit({
-            embeds: [buildEmbed({ bot, asker, question, body: answer, turn, sources })],
+            embeds: view({ body: answer, turn, sources }),
             components: buildButtons({ bot, ownerId: key.userId, question }),
         });
-        await sessions.appendTurn(key, { question, answer, messageId: message?.id }).catch((e) => console.warn('[AI Session] Lỗi lưu phiên:', e.message));
+        const asked = images.length ? `${question} [kèm ${images.length} ảnh]` : question;
+        await sessions.appendTurn(key, { question: asked, answer, messageId: message?.id }).catch((e) => console.warn('[AI Session] Lỗi lưu phiên:', e.message));
     } catch (err) {
         console.error(`❌ [${bot}] Lỗi trả lời:`, err.message);
         await editing;
         await edit({
-            embeds: [buildEmbed({ bot, asker, question, body: latest ? `${latest}\n\n*(bị ngắt giữa chừng)*` : p.errorText, state: 'error' })],
+            embeds: view({ body: latest ? `${latest}\n\n*(bị ngắt giữa chừng)*` : p.errorText, state: 'error' }),
             components: [],
         }).catch(() => {});
     }
 }
 
-module.exports = { PERSONAS, runTurn, generate, refillText, buildEmbed, buildButtons, answerFromEmbedDescription, VOICE_QUESTION_RE };
+module.exports = { PERSONAS, runTurn, generate, refillText, buildEmbed, buildEmbeds, buildButtons, answerFromEmbedDescription, VOICE_QUESTION_RE };

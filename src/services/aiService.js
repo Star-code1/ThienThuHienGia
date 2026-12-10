@@ -74,12 +74,13 @@ function pickFallbackLine() {
 /**
  * Trả lời tự do bằng giọng văn Thiên Thư Hiền Giả
  */
-async function generateSageResponse(userPrompt, extraSystem = '') {
+async function generateSageResponse(userPrompt, extraSystem = '', images = []) {
     try {
         const result = await callMultiProviderAI({
             systemPrompt: SYSTEM_PROMPT + (extraSystem ? '\n' + extraSystem : ''),
             userPrompt,
-            maxTokens: 700
+            // Đọc ảnh lâu hơn chữ: chờ lâu hơn rồi mới gọi song song model dự phòng
+            ...(images.length ? { images, maxTokens: 900, hedgeDelayMs: 8000 } : { maxTokens: 700 })
         });
         return result;
     } catch (err) {
@@ -97,7 +98,7 @@ function formatSessionHistory(history, displayName) {
     return history.map((m) => `${m.role === 'user' ? `[${displayName || 'Đạo hữu'}]` : '[Hiền Giả]'}: ${m.content}`).join('\n');
 }
 
-async function generateSageResponseWithContext({ question, guildId, channelId, displayName, history = [] }) {
+async function generateSageResponseWithContext({ question, guildId, channelId, displayName, history = [], images = [] }) {
     const { buildSageContext } = require('./memoryService');
     const context = await buildSageContext({ guildId, channelId, query: question });
 
@@ -124,7 +125,8 @@ ${formatSessionHistory(history, displayName)}
 ${question}
 `;
 
-    const answer = await generateSageResponse(contextPrompt, `Người hỏi: ${displayName || 'Đạo hữu'}`);
+    const imageNote = images.length ? `\nCâu hỏi kèm ${images.length} ảnh: hãy xem kỹ ảnh và trả lời dựa trên nội dung trong ảnh.` : '';
+    const answer = await generateSageResponse(contextPrompt, `Người hỏi: ${displayName || 'Đạo hữu'}${imageNote}`, images);
     return { answer, sources: context.knowledgeSources || [] };
 }
 

@@ -3,34 +3,44 @@ const { resolveUserMentions } = require('../../shared/utils/nameHelper');
 const ChatMessage = require('../../shared/models/ChatMessage');
 const { upsertMessageVector } = require('../../services/qdrantService');
 const { askFromInteraction } = require('../ai-chat');
+const { pickImages } = require('../ai-chat/images');
 
 const EMBEDDING_MIN_LENGTH = 15;
 
+const withAskOptions = (builder) => builder
+    .addStringOption(option =>
+        option.setName('cau_hoi')
+            .setDescription('Vấn đề đạo hữu muốn thỉnh giáo Hiền Giả')
+            .setRequired(false))
+    .addAttachmentOption(option =>
+        option.setName('anh')
+            .setDescription('Ảnh muốn Hiền Giả xem (không bắt buộc)')
+            .setRequired(false));
+
 const hiengiaCommand = {
-    data: new SlashCommandBuilder()
+    data: withAskOptions(new SlashCommandBuilder()
         .setName('hiengia')
-        .setDescription('🔮 Thỉnh giáo hoặc trò chuyện luận đạo với Thiên Thư Hiền Giả')
-        .addStringOption(option => 
-            option.setName('cau_hoi')
-                .setDescription('Vấn đề đạo hữu muốn thỉnh giáo Hiền Giả')
-                .setRequired(true)
-        ),
+        .setDescription('🔮 Thỉnh giáo hoặc trò chuyện luận đạo với Thiên Thư Hiền Giả')),
     // Giao diện, phiên trò chuyện, nút Hỏi tiếp/Phiên mới dùng chung với Tiểu Hàn (features/ai-chat)
     async execute(interaction) {
-        await askFromInteraction('hiengia', interaction, interaction.options.getString('cau_hoi'));
+        const question = interaction.options.getString('cau_hoi');
+        const image = interaction.options.getAttachment?.('anh');
+        if (!question && !image) {
+            return interaction.reply({ content: '🔮 Đạo hữu hãy nhập câu hỏi hoặc đính kèm một ảnh nhé.', flags: 64 });
+        }
+        const images = image ? pickImages({ attachments: new Map([['anh', image]]) }) : [];
+        if (image && !images.length) {
+            return interaction.reply({ content: '⚠️ Chỉ nhận ảnh PNG, JPG, WEBP, GIF tối đa 8MB.', flags: 64 });
+        }
+        await askFromInteraction('hiengia', interaction, question, images);
     }
 };
 
 // Giữ thêm alias hien-gia để đảm bảo tương thích ngược
 const hienGiaAliasCommand = {
-    data: new SlashCommandBuilder()
+    data: withAskOptions(new SlashCommandBuilder()
         .setName('hien-gia')
-        .setDescription('🔮 Thỉnh giáo hoặc trò chuyện luận đạo với Thiên Thư Hiền Giả (Alias)')
-        .addStringOption(option => 
-            option.setName('cau_hoi')
-                .setDescription('Vấn đề đạo hữu muốn thỉnh giáo Hiền Giả')
-                .setRequired(true)
-        ),
+        .setDescription('🔮 Thỉnh giáo hoặc trò chuyện luận đạo với Thiên Thư Hiền Giả (Alias)')),
     execute: hiengiaCommand.execute
 };
 
