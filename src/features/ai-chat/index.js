@@ -164,9 +164,14 @@ const onMentionHelp = {
         const ref = await message.channel.messages.fetch(refId).catch(() => null);
         if (!ref) return;
 
+        // Tin được reply có thể đang trả lời một tin khác (thường là tin có ảnh) -> đọc thêm tin đó
+        const parentId = ref.reference?.messageId;
+        const parent = parentId ? await message.channel.messages.fetch(parentId).catch(() => null) : null;
+
         const refText = resolveUserMentions(ref, ref.content || '').trim();
-        const attachments = pickImages(ref, message);
-        if (!refText && !attachments.length) {
+        const parentText = parent ? resolveUserMentions(parent, parent.content || '').trim() : '';
+        const attachments = pickImages(ref, parent, message);
+        if (!refText && !parentText && !attachments.length) {
             return message.reply('🔮 Tin này không có chữ hay ảnh để Hiền Giả đọc.');
         }
 
@@ -180,8 +185,12 @@ const onMentionHelp = {
         const askerName = getDisplayName(message);
         const targetName = getDisplayName(ref);
         const note = resolveUserMentions(message, text).trim();
+        const context = parent && (parentText || pickImages(parent).length)
+            ? `(${targetName} đang trả lời tin của ${getDisplayName(parent)}: ${parentText || 'một ảnh'}${pickImages(parent).length ? ' [kèm ảnh]' : ''})`
+            : '';
         const question = [
-            `Trả lời giúp ${targetName}: ${refText || IMAGE_ONLY_QUESTION}`,
+            `Trả lời giúp ${targetName}: ${refText || (attachments.length ? IMAGE_ONLY_QUESTION : parentText)}`,
+            context,
             note ? `Lời dặn của ${askerName}: ${note}` : '',
         ].filter(Boolean).join('\n');
 

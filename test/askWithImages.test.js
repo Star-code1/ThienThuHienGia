@@ -110,3 +110,48 @@ test('thẻ trả lời hiện ảnh được hỏi', () => {
     const gallery = card.components[0].toJSON().components.find((c) => c.type === 12);
     assert.deepStrictEqual(gallery.items.map((i) => i.media.url), ['attachment://anh1.png', 'attachment://anh2.png']);
 });
+
+// Chuỗi: A đăng ảnh -> B reply ảnh đó -> mình reply tin của B + tag bot
+function fakeChain({ parentContent = 'build này ổn không', parentAtts = [att('goc.png', 'image/png')], refContent = 'theo mình là chưa', parentGone = false } = {}) {
+    const f = fakeReply({ content: '<@111>', refContent });
+    const parent = {
+        id: 'p1', content: parentContent, attachments: msg(...parentAtts).attachments,
+        author: { id: '9', username: 'a', bot: false }, member: { displayName: 'Người Đăng Ảnh' }, mentions: { users: new Map() },
+    };
+    f.ref.reference = { messageId: 'p1' };
+    f.ref.channel = f.message.channel;
+    f.message.channel.messages.fetch = async (id) => {
+        if (id === 'p1') { if (parentGone) throw new Error('Unknown Message'); return parent; }
+        return f.ref;
+    };
+    return f;
+}
+
+async function withImageFetch(fn) {
+    const original = global.fetch;
+    global.fetch = async () => new Response(Buffer.from('PNG'), { status: 200 });
+    try { await fn(); } finally { global.fetch = original; }
+}
+
+test('đọc cả ảnh của tin mà tin được reply đang trả lời', () => withImageFetch(async () => {
+    turns.length = 0; known = null;
+    await onMention.execute(fakeChain().message);
+    assert.strictEqual(turns[0].images.length, 1);
+    assert.match(turns[0].question, /theo mình là chưa/);
+    assert.match(turns[0].question, /Người Đăng Ảnh/);
+    assert.match(turns[0].question, /build này ổn không/);
+}));
+
+test('tin được reply chỉ có chữ ngắn, tin gốc chỉ có ảnh: vẫn hỏi được', () => withImageFetch(async () => {
+    turns.length = 0; known = null;
+    await onMention.execute(fakeChain({ refContent: '', parentContent: '' }).message);
+    assert.strictEqual(turns.length, 1);
+    assert.strictEqual(turns[0].images.length, 1);
+}));
+
+test('tin gốc đã bị xoá: vẫn trả lời dựa trên tin được reply', () => withImageFetch(async () => {
+    turns.length = 0; known = null;
+    await onMention.execute(fakeChain({ parentGone: true }).message);
+    assert.strictEqual(turns.length, 1);
+    assert.strictEqual(turns[0].images.length, 0);
+}));
