@@ -5,7 +5,31 @@ const {
   notifyUnvotedMembers,
   notifyTentativeMembers,
   notifyGameStartingSoon,
+  logCommandUsage,
 } = require('../../../services/notificationService');
+
+const KINDS = {
+  unvoted: { label: 'nhắc **chưa điểm danh**', run: (client, event) => notifyUnvotedMembers(client, event, 12) },
+  tentative: { label: 'nhắc **chốt phiếu vote**', run: (client, event) => notifyTentativeMembers(client, event, 24) },
+  starting_soon: { label: 'nhắc **vào game 30p**', run: (client, event) => notifyGameStartingSoon(client, event, 30) },
+};
+
+// Chạy nền: kết quả gửi DM được từng hàm notify đăng vào kênh báo cáo
+async function sendReminders(client, kind) {
+  // Lấy event mới nhất thuộc kênh cấu hình
+  const event = await Event.findOne({
+    channelId: NOTIFICATION_CONFIG.TARGET_CHANNEL_ID,
+    active: true,
+  }).sort({ createdAt: -1 });
+
+  if (!event) {
+    const channel = await client.channels.fetch(NOTIFICATION_CONFIG.REPORT_CHANNEL_ID);
+    await channel.send('❌ Không tìm thấy sự kiện bang chiến nào đang active trong kênh chỉ định.');
+    return;
+  }
+
+  await kind.run(client, event);
+}
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -25,46 +49,19 @@ module.exports = {
     ),
 
   async execute(interaction, client) {
-    await interaction.deferReply({ ephemeral: true });
+    const kind = KINDS[interaction.options.getString('loai')];
+    if (!kind) return;
 
-    const loai = interaction.options.getString('loai');
+    // Trả lời NGAY bằng reply (callback interaction). Không deferReply + editReply: editReply đi qua
+    // webhook, khi bị Discord rate-limit sẽ chờ quá 15 phút và lỗi "Invalid Webhook Token".
+    await interaction.reply({
+      content: `⏳ Đã nhận lệnh ${kind.label}. Kết quả sẽ hiện ở kênh <#${NOTIFICATION_CONFIG.REPORT_CHANNEL_ID}>.`,
+      flags: 64,
+    });
 
-    // Lấy event mới nhất thuộc kênh cấu hình
-    const event = await Event.findOne({
-      channelId: NOTIFICATION_CONFIG.TARGET_CHANNEL_ID,
-      active: true,
-    }).sort({ createdAt: -1 });
-
-    if (!event) {
-      await interaction.editReply('❌ Không tìm thấy sự kiện bang chiến nào đang active trong kênh chỉ định.');
-      return;
-    }
-
-    let res;
-    if (loai === 'unvoted') {
-      res = await notifyUnvotedMembers(client, event, 12);
-      await interaction.editReply(
-        `✅ Đã hoàn tất gửi DM nhắc **chưa điểm danh** cho sự kiện **${event.title}**:\n` +
-        `• Tổng số người chưa vote có role: **${res.total}**\n` +
-        `• Gửi thành công: **${res.sent}**\n` +
-        `• Thất bại (do tắt DM/chặn): **${res.failed}**`
-      );
-    } else if (loai === 'tentative') {
-      res = await notifyTentativeMembers(client, event, 24);
-      await interaction.editReply(
-        `✅ Đã hoàn tất gửi DM nhắc **chốt phiếu vote** cho sự kiện **${event.title}**:\n` +
-        `• Tổng số người vote Chưa chắc chắn có role: **${res.total}**\n` +
-        `• Gửi thành công: **${res.sent}**\n` +
-        `• Thất bại (do tắt DM/chặn): **${res.failed}**`
-      );
-    } else if (loai === 'starting_soon') {
-      res = await notifyGameStartingSoon(client, event, 30);
-      await interaction.editReply(
-        `✅ Đã hoàn tất gửi DM nhắc **chuẩn bị vào game 30p** cho sự kiện **${event.title}**:\n` +
-        `• Tổng số người đã vote tham gia có role: **${res.total}**\n` +
-        `• Gửi thành công: **${res.sent}**\n` +
-        `• Thất bại (do tắt DM/chặn): **${res.failed}**`
-      );
-    }
+    sendReminders(client, kind).catch(async (err) => {
+      console.error('[nhacdiemdanh] Lỗi gửi nhắc nhở:', err);
+      await logCommandUsage(client, interaction, err);
+    });
   },
 };

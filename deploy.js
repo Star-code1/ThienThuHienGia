@@ -17,6 +17,7 @@ const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
     console.log('TOKEN:', process.env.DISCORD_TOKEN ? 'OK' : 'MISSING');
     console.log('Commands count:', commands.length);
 
+    // Chỉ đăng ký MỘT nơi: đăng ký cả Guild lẫn Global làm mỗi lệnh hiện hai lần trong server.
     if (process.env.GUILD_ID) {
       console.log('🚀 Đang đăng ký Guild Commands (Cập nhật TỨC THÌ cho Server)...');
       await rest.put(
@@ -24,14 +25,14 @@ const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
         { body: commands }
       );
       console.log('✅ Đăng ký Guild Commands thành công!');
+      console.log('🧹 Xoá Global Commands cũ để không bị trùng...');
+      await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body: [] });
+      console.log('✅ Đã xoá Global Commands.');
+    } else {
+      console.log('🌐 Đang đăng ký Global Commands...');
+      await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body: commands });
+      console.log('✅ Đăng ký Global commands thành công!');
     }
-
-    console.log('🌐 Đang đăng ký Global Commands...');
-    await rest.put(
-      Routes.applicationCommands(process.env.CLIENT_ID),
-      { body: commands }
-    );
-    console.log('✅ Đăng ký Global commands thành công!');
   } catch (err) {
     console.error('❌ Lỗi đăng ký commands:', err);
   }

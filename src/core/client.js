@@ -1,5 +1,5 @@
 const dns = require('dns');
-const { Client, GatewayIntentBits, Partials, Collection } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, Collection, RESTEvents } = require('discord.js');
 
 // Ép DNS Google
 try {
@@ -29,5 +29,11 @@ client.roomListers = [];   // { name, fn(channelId) } — liệt kê bàn chơi 
 // Global Error Handlers
 client.on('error', (err) => console.error('========== DISCORD CLIENT ERROR ==========\n', err));
 client.on('warn', (info) => console.warn('[Discord Warning]', info));
+
+// discord.js âm thầm chờ khi bị rate-limit -> ghi log để biết route nào đang bị chặn và chờ bao lâu.
+// Che token webhook/interaction trong đường dẫn.
+client.rest.on(RESTEvents.RateLimited, (info) => {
+    console.warn(`[RateLimit] ${info.method} ${info.route} — chờ ${Math.ceil(info.timeToReset / 1000)}s (global: ${info.global}, scope: ${info.scope})`);
+});
 
 module.exports = client;
