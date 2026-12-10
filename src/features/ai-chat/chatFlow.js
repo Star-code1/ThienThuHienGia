@@ -63,10 +63,10 @@ function answerFromMessage(message) {
     return text.slice(at + ANSWER_HEADING.length).split('\n### 📚')[0].split('\n-#')[0].trim();
 }
 
-function buildAnswerCard({ bot, asker, question, body, turn, sources = [], state = 'done', imageNames = [], hiddenNote = '', rows = [], logo = null, edit = false }) {
+function buildAnswerCard({ bot, asker, question, body, turn, people = 1, sources = [], state = 'done', imageNames = [], hiddenNote = '', rows = [], logo = null, edit = false }) {
     const p = PERSONAS[bot];
     const ttlHours = SESSION_TTL_SECONDS / 3600;
-    const turnText = state === 'done' && turn ? ` · lượt ${turn}` : '';
+    const turnText = state === 'done' && turn ? ` · lượt ${turn}${people > 1 ? ` · ${people} người` : ''}` : '';
     return buildCard({
         accent: state === 'error' ? WINE : p.color,
         logo,
@@ -136,7 +136,7 @@ async function sageAnswer({ question, history, key, displayName, images }) {
 }
 
 /** Gọi AI tương ứng. onDelta chỉ có với Tiểu Hàn (hiện chữ dần). */
-async function generate(bot, { question, history, key, displayName, onDelta, images }) {
+async function generate(bot, { question, history, key, displayName, onDelta, images, shared = false, askerName }) {
     if (bot !== 'tieuhan') {
         return sageAnswer({ question, history, key, displayName, images });
     }
@@ -151,7 +151,13 @@ async function generate(bot, { question, history, key, displayName, onDelta, ima
     }
 
     try {
-        const { answer, links } = await askTieuHan([...history, { role: 'user', content: question }], { onDelta });
+        // API ngoài chỉ nhận role + content; phiên nhiều người thì gắn tên vào nội dung câu hỏi
+        const tag = (name, text) => (shared && name ? `[${name}]: ${text}` : text);
+        const messages = [
+            ...history.map((m) => ({ role: m.role, content: m.role === 'user' ? tag(m.name, m.content) : m.content })),
+            { role: 'user', content: tag(askerName, question) },
+        ];
+        const { answer, links } = await askTieuHan(messages, { onDelta });
         if (history.length === 0) setCachedAnswer(question, answer, links);
         return { answer, sources: links };
     } catch (err) {
@@ -173,6 +179,9 @@ async function runTurn({ bot, key, question, asker, send, edit, images = [] }) {
     const session = await sessions.getSession(key).catch(() => null);
     const history = session?.messages || [];
     const turn = (session?.turns || 0) + 1;
+    // Phiên chung: những người đã hỏi + người đang hỏi (phiên cũ chưa lưu participants thì chỉ tính người hỏi)
+    const people = new Set([...(session?.participants || []), ...(asker.id ? [asker.id] : [])]).size;
+    const shared = people > 1;
     const p = PERSONAS[bot];
 
     // show === false: ảnh quá giới hạn tải lên, AI vẫn đọc nhưng không đăng lại
@@ -180,7 +189,7 @@ async function runTurn({ bot, key, question, asker, send, edit, images = [] }) {
     const imageNames = shown.map((i) => i.fileName);
     const hiddenNote = shown.length < images.length ? `Đã đọc ${images.length} ảnh, hiển thị ${shown.length}` : '';
     const logo = logoUrl(require('../../core/client'));
-    const view = (options) => buildAnswerCard({ bot, asker, question, imageNames, hiddenNote, logo, edit: true, ...options });
+    const view = (options) => buildAnswerCard({ bot, asker, question, imageNames, hiddenNote, logo, people, edit: true, ...options });
     const message = await send({
         ...view({ body: p.thinking, state: 'thinking', edit: false }),
         ...(shown.length ? { files: shown.map((i) => new AttachmentBuilder(i.buffer, { name: i.fileName })) } : {}),
@@ -200,11 +209,11 @@ async function runTurn({ bot, key, question, asker, send, edit, images = [] }) {
     };
 
     try {
-        const { answer, sources } = await generate(bot, { question, history, key, displayName: asker.name, onDelta, images: images.map((i) => i.dataUrl) });
+        const { answer, sources } = await generate(bot, { question, history, key, displayName: asker.name, onDelta, images: images.map((i) => i.dataUrl), shared, askerName: asker.name });
         await editing;
         await edit(view({ body: answer, turn, sources, rows: buildButtons({ bot, ownerId: key.userId, question }) }));
         const asked = images.length ? `${question} [kèm ${images.length} ảnh]` : question;
-        await sessions.appendTurn(key, { question: asked, answer, messageId: message?.id }).catch((e) => console.warn('[AI Session] Lỗi lưu phiên:', e.message));
+        await sessions.appendTurn(key, { question: asked, answer, messageId: message?.id, askerId: asker.id, askerName: asker.name }).catch((e) => console.warn('[AI Session] Lỗi lưu phiên:', e.message));
     } catch (err) {
         console.error(`❌ [${bot}] Lỗi trả lời:`, err.message);
         await editing;

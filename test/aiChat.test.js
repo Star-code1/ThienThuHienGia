@@ -96,7 +96,7 @@ test('runTurn (Tiểu Hàn): gửi tin chờ, sửa thành câu trả lời có 
     const row = final.components[0].toJSON().components.find((c) => c.type === 1);
     const ids = row.components.map((b) => b.custom_id || b.url);
     assert.deepStrictEqual(ids, ['ai:more:tieuhan:u1', 'ai:reset:tieuhan:u1', 'https://wikinghichthuyhan.com']);
-    assert.deepStrictEqual(calls.at(-1), { key, question: 'Còn thần khí?', answer: 'Thần Khí Thanh Phong', messageId: 'msg1' });
+    assert.deepStrictEqual(calls.at(-1), { key, question: 'Còn thần khí?', answer: 'Thần Khí Thanh Phong', messageId: 'msg1', askerId: undefined, askerName: 'Star' });
 });
 
 test('runTurn: API lỗi thì hiện thông báo lỗi, không lưu phiên', async () => {

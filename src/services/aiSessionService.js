@@ -20,11 +20,13 @@ async function getHistory(key) {
 }
 
 /** Ghi thêm 1 lượt hỏi-đáp. Trả về số lượt của phiên. */
-async function appendTurn(key, { question, answer, messageId }) {
+async function appendTurn(key, { question, answer, messageId, askerId, askerName }) {
     const clip = (t) => String(t).slice(0, MAX_MESSAGE_CHARS);
+    const asker = askerName ? { name: String(askerName).slice(0, 80) } : {};
     const update = {
+        ...(askerId ? { $addToSet: { participants: String(askerId) } } : {}),
         $push: {
-            messages: { $each: [{ role: 'user', content: clip(question) }, { role: 'assistant', content: clip(answer) }], $slice: -MAX_TURNS_KEPT * 2 },
+            messages: { $each: [{ role: 'user', content: clip(question), ...asker }, { role: 'assistant', content: clip(answer) }], $slice: -MAX_TURNS_KEPT * 2 },
             ...(messageId ? { messageIds: { $each: [messageId], $slice: -MAX_MESSAGE_IDS } } : {}),
         },
         $inc: { turns: 1 },

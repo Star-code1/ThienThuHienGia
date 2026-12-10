@@ -95,7 +95,8 @@ async function generateSageResponse(userPrompt, extraSystem = '', images = []) {
 /** Lịch sử phiên -> đoạn hội thoại dạng văn bản cho prompt. */
 function formatSessionHistory(history, displayName) {
     if (!history || history.length === 0) return '(Đây là câu hỏi đầu tiên của phiên)';
-    return history.map((m) => `${m.role === 'user' ? `[${displayName || 'Đạo hữu'}]` : '[Hiền Giả]'}: ${m.content}`).join('\n');
+    // Phiên có nhiều người hỏi: mỗi câu mang tên người đã hỏi (phiên cũ không có tên thì dùng người đang hỏi)
+    return history.map((m) => `${m.role === 'user' ? `[${m.name || displayName || 'Đạo hữu'}]` : '[Hiền Giả]'}: ${m.content}`).join('\n');
 }
 
 async function generateSageResponseWithContext({ question, guildId, channelId, displayName, history = [], images = [] }) {

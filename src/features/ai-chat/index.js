@@ -10,7 +10,7 @@ const {
     ActionRowBuilder,
     Events,
 } = require('discord.js');
-const { PERSONAS, runTurn, answerFromMessage } = require('./chatFlow');
+const { PERSONAS, runTurn } = require('./chatFlow');
 const sessions = require('../../services/aiSessionService');
 const { getDisplayName, resolveUserMentions } = require('../../shared/utils/nameHelper');
 const { pickImages, loadImages, readMention } = require('./images');
@@ -19,10 +19,10 @@ const IMAGE_ONLY_QUESTION = 'Xem ảnh và trả lời giúp.';
 const IMAGE_ERROR = '⚠️ Hiền Giả không tải được ảnh, đạo hữu gửi lại giúp nhé.';
 
 const keyFor = (ctx, userId, bot) => ({ guildId: ctx.guildId || 'dm', channelId: ctx.channelId, userId, bot });
-const askerOf = (ctx, user) => ({ name: getDisplayName(ctx), avatarURL: user.displayAvatarURL() });
+const askerOf = (ctx, user) => ({ id: user.id, name: getDisplayName(ctx), avatarURL: user.displayAvatarURL() });
 
 /** Hỏi từ slash command hoặc form (interaction đã/chưa defer đều được). */
-async function askFromInteraction(bot, interaction, rawQuestion, attachments = []) {
+async function askFromInteraction(bot, interaction, rawQuestion, attachments = [], sessionOwnerId = null) {
     const question = resolveUserMentions(interaction, rawQuestion || '').trim() || (attachments.length ? IMAGE_ONLY_QUESTION : '');
     if (!interaction.deferred && !interaction.replied) await interaction.deferReply();
 
@@ -37,7 +37,8 @@ async function askFromInteraction(bot, interaction, rawQuestion, attachments = [
     await runTurn({
         bot,
         images,
-        key: keyFor(interaction, interaction.user.id, bot),
+        // sessionOwnerId: hỏi chung vào phiên của người khác (bấm "Hỏi tiếp" trên câu trả lời của họ)
+        key: keyFor(interaction, sessionOwnerId || interaction.user.id, bot),
         question,
         asker: askerOf(interaction, interaction.user),
         send: (payload) => interaction.editReply(payload),
@@ -55,9 +56,9 @@ const tieuhanCommand = {
     },
 };
 
-function buildAskModal(bot) {
+function buildAskModal(bot, ownerId) {
     return new ModalBuilder()
-        .setCustomId(`ai:ask:${bot}`)
+        .setCustomId(`ai:ask:${bot}${ownerId ? `:${ownerId}` : ''}`)
         .setTitle(`Hỏi tiếp ${PERSONAS[bot].name}`)
         .addComponents(new ActionRowBuilder().addComponents(
             new TextInputBuilder()
@@ -70,25 +71,20 @@ function buildAskModal(bot) {
         ));
 }
 
-/** customId: ai:more|reset:<bot>:<ownerId>  •  ai:ask:<bot> (form) */
+/** customId: ai:more|reset:<bot>:<ownerId>  •  ai:ask:<bot>:<ownerId> (form) */
 async function handleAiInteraction(interaction) {
     const [, action, bot, ownerId] = interaction.customId.split(':');
     if (!PERSONAS[bot]) return;
     const p = PERSONAS[bot];
 
     if (action === 'ask' && interaction.isModalSubmit()) {
-        return askFromInteraction(bot, interaction, interaction.fields.getTextInputValue('cau_hoi'));
+        return askFromInteraction(bot, interaction, interaction.fields.getTextInputValue('cau_hoi'), [], ownerId || null);
     }
 
     const notOwner = ownerId && ownerId !== interaction.user.id;
     if (action === 'more') {
-        if (notOwner) {
-            return interaction.reply({
-                content: `💡 Đây là phiên của người khác. Bạn có thể **reply** vào tin này để hỏi tiếp theo phiên của mình, hoặc dùng \`${p.command}\`.`,
-                flags: 64,
-            });
-        }
-        return interaction.showModal(buildAskModal(bot));
+        // Ai cũng hỏi tiếp được: câu hỏi gắn vào phiên của chủ tin
+        return interaction.showModal(buildAskModal(bot, ownerId));
     }
 
     if (action === 'reset') {
@@ -115,17 +111,8 @@ const onReplyToAi = {
 
         const bot = source.bot;
         if (!rawQuestion && bot !== 'hiengia') return;
-        const key = keyFor(message, message.author.id, bot);
-
-        // Người khác reply vào câu trả lời → mở phiên riêng, mang theo câu trả lời đó làm ngữ cảnh
-        if (source.userId !== message.author.id) {
-            const own = await sessions.getSession(key).catch(() => null);
-            if (!own?.messageIds?.includes(refId)) {
-                const ref = await message.channel.messages.fetch(refId).catch(() => null);
-                const answer = answerFromMessage(ref);
-                if (answer) await sessions.seedAssistantMessage(key, answer).catch(() => {});
-            }
-        }
+        // Phiên chung: reply vào câu trả lời của ai thì hỏi tiếp trong phiên của người đó
+        const key = keyFor(message, source.userId, bot);
 
         let sent = null;
         await message.channel.sendTyping().catch(() => {});
@@ -139,7 +126,7 @@ const onReplyToAi = {
             key,
             images,
             question: resolveUserMentions(message, rawQuestion) || IMAGE_ONLY_QUESTION,
-            asker: { name: getDisplayName(message), avatarURL: message.author.displayAvatarURL() },
+            asker: { id: message.author.id, name: getDisplayName(message), avatarURL: message.author.displayAvatarURL() },
             send: async (payload) => (sent = await message.reply({ ...payload, allowedMentions: { repliedUser: false } })),
             edit: (payload) => sent.edit(payload),
         });
@@ -201,7 +188,7 @@ const onMentionHelp = {
             key: keyFor(message, message.author.id, 'hiengia'),
             images,
             question,
-            asker: { name: askerName, header: `${askerName} nhờ Thiên Thư Hiền Giả đáp ${targetName}`, avatarURL: message.author.displayAvatarURL() },
+            asker: { id: message.author.id, name: askerName, header: `${askerName} nhờ Thiên Thư Hiền Giả đáp ${targetName}`, avatarURL: message.author.displayAvatarURL() },
             send: async (payload) => (sent = await reply(payload)),
             edit: (payload) => sent.edit(payload),
         });
