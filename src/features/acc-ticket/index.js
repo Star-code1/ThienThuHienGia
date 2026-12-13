@@ -1,0 +1,152 @@
+/**
+ * Ticket khám acc:
+ * /taoticket  — gửi ticket (phái, PVE/PVP/Push trụ, ghi chú) kèm nút Nhận khám.
+ * /xemticket  — xem danh sách: ticket nào ai nhận, ticket nào chưa có người nhận.
+ */
+const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const Ticket = require('./models/Ticket');
+const { CLASSES } = require('../attendance/constants');
+const { getDisplayName } = require('../../shared/utils/nameHelper');
+const { logoUrl } = require('../../shared/ui/card');
+const { KINDS, phaiOf, ticketUrl, buildTicketCard, buildListCard } = require('./ticketCard');
+
+const EPHEMERAL = 64;
+const LIST_LIMIT = 200;
+const VIEWS = {
+    mo: { label: 'Đang mở', statuses: ['open', 'claimed'] },
+    chuanhan: { label: 'Chưa có người nhận', statuses: ['open'] },
+    danhan: { label: 'Đã có người nhận (đang khám)', statuses: ['claimed'] },
+    xong: { label: 'Đã khám xong', statuses: ['done'] },
+};
+
+const kindChoices = KINDS.map((k) => ({ name: k, value: k }));
+const phaiChoices = CLASSES.map((c) => ({ name: c.label, value: c.value }));
+
+/** Ticket mới có số thứ tự tăng dần theo server (thử lại nếu hai người tạo cùng lúc). */
+async function createTicket(data) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const last = await Ticket.findOne({ guildId: data.guildId }).sort({ number: -1 }).select('number').lean();
+        try {
+            return await Ticket.create({ ...data, number: (last?.number || 0) + 1 });
+        } catch (err) {
+            if (err.code !== 11000) throw err;
+        }
+    }
+    throw new Error('Không cấp được số thứ tự ticket');
+}
+
+const taoticketCommand = {
+    data: new SlashCommandBuilder()
+        .setName('taoticket')
+        .setDescription('🩺 Gửi ticket nhờ khám acc')
+        .addStringOption((o) => o.setName('phai').setDescription('Phái của acc').setRequired(true).addChoices(...phaiChoices))
+        .addStringOption((o) => o.setName('huong').setDescription('Khám theo hướng nào').setRequired(true).addChoices(...kindChoices))
+        .addStringOption((o) => o.setName('ghichu').setDescription('Ghi chú thêm (không bắt buộc)').setRequired(false).setMaxLength(500)),
+
+    async execute(interaction) {
+        if (!interaction.guildId) return interaction.reply({ content: 'Lệnh này chỉ dùng trong server.', flags: EPHEMERAL });
+        await interaction.deferReply({ flags: EPHEMERAL });
+
+        const ticket = await createTicket({
+            guildId: interaction.guildId,
+            creatorId: interaction.user.id,
+            creatorName: getDisplayName(interaction),
+            phai: interaction.options.getString('phai'),
+            loai: interaction.options.getString('huong'),
+            ghichu: (interaction.options.getString('ghichu') || '').trim(),
+        });
+
+        try {
+            const channel = interaction.channel ?? await interaction.client.channels.fetch(interaction.channelId);
+            const message = await channel.send(buildTicketCard(ticket, { logo: logoUrl(interaction.client) }));
+            ticket.channelId = message.channelId ?? channel.id;
+            ticket.messageId = message.id;
+            await Ticket.updateOne({ _id: ticket._id }, { $set: { channelId: ticket.channelId, messageId: ticket.messageId } });
+            await interaction.editReply(`✅ Đã gửi ticket **#${ticket.number}**: ${ticketUrl(ticket)}`);
+        } catch (err) {
+            console.error('❌ [Ticket] Không đăng được thẻ ticket:', err);
+            await Ticket.updateOne({ _id: ticket._id }, { $set: { status: 'cancelled' } }).catch(() => {});
+            await interaction.editReply('⚠️ Không đăng được ticket vào kênh này (bot thiếu quyền Gửi tin), ticket chưa được tạo.');
+        }
+    },
+};
+
+const xemticketCommand = {
+    data: new SlashCommandBuilder()
+        .setName('xemticket')
+        .setDescription('📋 Xem danh sách ticket khám acc: ai nhận, ticket nào chưa có người nhận')
+        .addStringOption((o) => o.setName('trangthai').setDescription('Lọc theo trạng thái (mặc định: đang mở)').setRequired(false)
+            .addChoices(...Object.entries(VIEWS).map(([value, v]) => ({ name: v.label, value }))))
+        .addUserOption((o) => o.setName('nguoinhan').setDescription('Chỉ xem ticket do người này nhận khám').setRequired(false))
+        .addStringOption((o) => o.setName('phai').setDescription('Chỉ xem một phái').setRequired(false).addChoices(...phaiChoices))
+        .addStringOption((o) => o.setName('huong').setDescription('Chỉ xem một hướng').setRequired(false).addChoices(...kindChoices)),
+
+    async execute(interaction) {
+        if (!interaction.guildId) return interaction.reply({ content: 'Lệnh này chỉ dùng trong server.', flags: EPHEMERAL });
+        const viewKey = interaction.options.getString('trangthai') || 'mo';
+        const claimer = interaction.options.getUser('nguoinhan');
+        const phai = interaction.options.getString('phai');
+        const huong = interaction.options.getString('huong');
+
+        const query = { guildId: interaction.guildId, status: { $in: VIEWS[viewKey].statuses } };
+        if (claimer) query.claimerId = claimer.id;
+        if (phai) query.phai = phai;
+        if (huong) query.loai = huong;
+
+        const desc = viewKey === 'xong' ? -1 : 1;
+        const tickets = await Ticket.find(query).sort({ number: desc }).limit(LIST_LIMIT).lean();
+        const parts = [VIEWS[viewKey].label, claimer && `người nhận: ${claimer.username}`, phai && phaiOf(phai).replace(/<:\w+:\d+>\s*/, ''), huong].filter(Boolean);
+        const card = buildListCard(tickets, { filterText: parts.join(' · '), logo: logoUrl(interaction.client) });
+        await interaction.reply({ ...card, flags: card.flags | EPHEMERAL });
+    },
+};
+
+const canManage = (interaction) => Boolean(interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild));
+
+/** customId: accticket:<claim|release|done|cancel>:<ticketId> */
+async function handleTicketButton(interaction) {
+    const [, action, id] = interaction.customId.split(':');
+    const reply = (content) => interaction.reply({ content, flags: EPHEMERAL });
+    const ticket = await Ticket.findById(id).lean().catch(() => null);
+    if (!ticket) return reply('⚠️ Không tìm thấy ticket này.');
+
+    const user = interaction.user;
+    const isCreator = ticket.creatorId === user.id;
+    const isClaimer = ticket.claimerId === user.id;
+    const admin = canManage(interaction);
+    let filter; let update;
+
+    if (action === 'claim') {
+        filter = { _id: id, status: 'open' };
+        update = { status: 'claimed', claimerId: user.id, claimerName: getDisplayName(interaction), claimedAt: new Date() };
+    } else if (action === 'release') {
+        if (!isClaimer && !admin) return reply('Chỉ người đã nhận khám (hoặc quản trị) mới bỏ nhận được.');
+        filter = { _id: id, status: 'claimed' };
+        update = { status: 'open', claimerId: null, claimerName: null, claimedAt: null };
+    } else if (action === 'done') {
+        if (!isClaimer && !isCreator && !admin) return reply('Chỉ người khám, người tạo ticket hoặc quản trị mới đánh dấu xong được.');
+        filter = { _id: id, status: 'claimed' };
+        update = { status: 'done', doneAt: new Date() };
+    } else if (action === 'cancel') {
+        if (!isCreator && !admin) return reply('Chỉ người tạo ticket (hoặc quản trị) mới hủy được.');
+        filter = { _id: id, status: { $in: ['open', 'claimed'] } };
+        update = { status: 'cancelled' };
+    } else {
+        return;
+    }
+
+    const updated = await Ticket.findOneAndUpdate(filter, { $set: update }, { new: true }).lean();
+    if (!updated) {
+        // Có người thao tác trước: cập nhật thẻ theo trạng thái thật rồi báo
+        const fresh = await Ticket.findById(id).lean();
+        await interaction.update(buildTicketCard(fresh, { logo: logoUrl(interaction.client) }));
+        return interaction.followUp({ content: '⚠️ Ticket vừa được cập nhật bởi người khác, thẻ đã được làm mới.', flags: EPHEMERAL });
+    }
+    await interaction.update(buildTicketCard(updated, { logo: logoUrl(interaction.client) }));
+}
+
+module.exports = {
+    commands: [taoticketCommand, xemticketCommand],
+    interactions: { accticket: handleTicketButton },
+    _internals: { createTicket, handleTicketButton, VIEWS },
+};
