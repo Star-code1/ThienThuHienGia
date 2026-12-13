@@ -4,6 +4,7 @@
  *   node scripts/setup-onboarding.js --apply    # lưu câu hỏi, giữ Onboarding TẮT
  *   node scripts/setup-onboarding.js --enable   # lưu và BẬT Onboarding
  *   node scripts/setup-onboarding.js --disable  # tắt Onboarding (giữ nguyên câu hỏi)
+ * Đồng thời lưu/bật form quy định chung (xác minh thành viên: mục Bảo mật nội bộ, Ứng xử) cùng lúc.
  * Câu 1: gia nhập hay Du học sinh (Du học sinh tự nhận role; gia nhập thì nộp đơn để duyệt tay).
  * Câu 2: chọn phái, được chọn nhiều (gán role phái). Bang Chúng KHÔNG gán ở đây, chỉ gán khi ban quản trị duyệt đơn.
  */
@@ -60,18 +61,34 @@ function buildOnboarding(roles, enabled) {
     };
 }
 
+const VERIFICATION = {
+    description: 'Chào mừng đến với Thiên Thư Môn! Vui lòng đọc và đồng ý quy định chung trước khi vào server.',
+    form_fields: [{
+        field_type: 'TERMS', label: 'Tôi đã đọc và đồng ý quy định', required: true,
+        values: [
+            'Bảo mật nội bộ: không đưa chiến thuật, hình ảnh hay thông tin nội bộ của bang ra ngoài.',
+            'Ứng xử: tôn trọng anh em, không spam, không quảng cáo, không lừa đảo. Vi phạm sẽ bị cấm khỏi server.',
+        ],
+    }],
+};
+
 async function main() {
     const flag = process.argv[2];
     const roles = await api('GET', `/guilds/${GUILD}/roles`);
+    const verificationRoute = `/guilds/${GUILD}/member-verification`;
     if (flag === '--disable') {
         const cur = await api('GET', `/guilds/${GUILD}/onboarding`);
         await api('PUT', `/guilds/${GUILD}/onboarding`, { ...cur, enabled: false });
-        return console.log('✅ Đã tắt Onboarding');
+        await api('PATCH', verificationRoute, { enabled: false });
+        return console.log('✅ Đã tắt Onboarding và form quy định');
     }
-    const body = buildOnboarding(roles, flag === '--enable');
-    if (!['--apply', '--enable'].includes(flag)) return console.log(JSON.stringify(body, null, 1));
+    const enabled = flag === '--enable';
+    const body = buildOnboarding(roles, enabled);
+    if (!['--apply', '--enable'].includes(flag)) return console.log(JSON.stringify({ onboarding: body, memberVerification: VERIFICATION }, null, 1));
     const result = await api('PUT', `/guilds/${GUILD}/onboarding`, body);
     console.log(`✅ Đã lưu Onboarding: enabled=${result.enabled}, ${result.prompts.length} câu hỏi, ${result.default_channel_ids.length} kênh mặc định`);
+    const ver = await api('PATCH', verificationRoute, { enabled, ...VERIFICATION });
+    console.log(`✅ Đã lưu form quy định: enabled=${ver.enabled}, ${ver.form_fields.length} mục`);
 }
 
 main().catch((e) => { console.error('❌', e.message); process.exit(1); });

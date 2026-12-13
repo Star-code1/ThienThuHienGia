@@ -21,6 +21,14 @@ const REVIEWER_ROLE_IDS = [
     '1438967478200963237', // Trí Giả Cơ
 ];
 const EPHEMERAL = 64;
+
+/** Tiêu chí gia nhập (hiện trên bảng nộp đơn). Mục 3, 4 áp dụng cho cả Du học sinh. */
+const CRITERIA = [
+    '**1. Chuyên cần bang chiến:** online đúng khung giờ bang chiến và điểm danh bằng bot trước trận. Vắng không báo nhiều lần sẽ bị ban quản trị xem xét.',
+    '**2. Nghe call:** có vào voice nghe call khi đánh bang chiến. Mic không bắt buộc.',
+    '**3. Bảo mật nội bộ:** không đưa chiến thuật, hình ảnh hay thông tin nội bộ của bang ra ngoài.',
+    '**4. Ứng xử:** tôn trọng anh em, không spam, không quảng cáo, không lừa đảo. Vi phạm sẽ bị cấm khỏi server.',
+];
 const NO_MENTIONS = { parse: [] };
 const clip = (t, n) => (String(t).length <= n ? String(t) : String(t).slice(0, n - 1) + '…');
 const unix = (d) => Math.floor(new Date(d || Date.now()).getTime() / 1000);
@@ -43,7 +51,8 @@ function buildPanel(client) {
         title: '📝 GIA NHẬP THIÊN THƯ MÔN',
         subtitle: 'Dành cho người muốn vào bang',
         sections: [
-            'Đã chọn phái xong? Bấm nút bên dưới, điền thông tin nhân vật để ban quản trị xét duyệt.\nKết quả được báo qua **tin nhắn riêng**, hãy mở DM từ thành viên server.',
+            `### 📜 Tiêu chí gia nhập\n${CRITERIA.join('\n')}\n-# Du học sinh chỉ cần tuân thủ mục 3 và 4.`,
+            'Đã chọn phái xong và đồng ý tiêu chí? Bấm nút bên dưới, điền thông tin để ban quản trị xét duyệt.\nKết quả được báo qua **tin nhắn riêng**, hãy mở DM từ thành viên server.',
         ],
         rows: [row],
     });
@@ -69,8 +78,9 @@ function buildReviewCard(app, { classes = [], client = null } = {}) {
             [
                 `**Người nộp:** <@${app.userId}>`,
                 `**Tên nhân vật:** ${clip(app.inGameName, 60)}`,
-                `**Cấp độ / lực chiến:** ${clip(app.power, 60)}`,
-                `**Phái:** ${classes.length ? classes.join(', ') : '*(chưa chọn)*'}`,
+                `**Phái chính:** ${clip(app.mainClass, 40)}`,
+                `**Phái đã chọn (Onboarding):** ${classes.length ? classes.join(', ') : '*(chưa chọn)*'}`,
+                `**Giờ online & nghe call:** ${clip(app.online, 100)}`,
                 `**Giới thiệu:** ${app.intro ? clip(app.intro, 600) : '*(không có)*'}`,
             ].join('\n'),
             statusLine,
@@ -85,8 +95,9 @@ const field = (id, label, style, { max, required = true, placeholder } = {}) => 
 
 const applyModal = () => new ModalBuilder().setCustomId('gianhap:form').setTitle('Đơn gia nhập Thiên Thư Môn').addComponents(
     field('ten', 'Tên nhân vật trong game', TextInputStyle.Short, { max: 40 }),
-    field('luc', 'Cấp độ / lực chiến', TextInputStyle.Short, { max: 40, placeholder: 'Ví dụ: cấp 79, 12k lực chiến' }),
-    field('gioithieu', 'Giới thiệu ngắn (không bắt buộc)', TextInputStyle.Paragraph, { max: 500, required: false, placeholder: 'Giờ online, kinh nghiệm bang chiến, ai giới thiệu…' }),
+    field('phai', 'Phái chính (acc chính)', TextInputStyle.Short, { max: 40, placeholder: 'Ví dụ: Huyền Cơ' }),
+    field('gio', 'Khung giờ online & có nghe call được không', TextInputStyle.Short, { max: 100, placeholder: 'Ví dụ: 20h-24h, nghe call được' }),
+    field('gioithieu', 'Giới thiệu ngắn (không bắt buộc)', TextInputStyle.Paragraph, { max: 500, required: false, placeholder: 'Kinh nghiệm bang chiến, ai giới thiệu…' }),
 );
 
 const rejectModal = (id) => new ModalBuilder().setCustomId(`gianhap:rejform:${id}`).setTitle('Từ chối đơn gia nhập').addComponents(
@@ -126,7 +137,8 @@ async function handleForm(interaction) {
         userId: interaction.user.id,
         userName: getDisplayName(interaction),
         inGameName: interaction.fields.getTextInputValue('ten').trim(),
-        power: interaction.fields.getTextInputValue('luc').trim(),
+        mainClass: interaction.fields.getTextInputValue('phai').trim(),
+        online: interaction.fields.getTextInputValue('gio').trim(),
         intro: (interaction.fields.getTextInputValue('gioithieu') || '').trim(),
     });
     try {
@@ -204,5 +216,5 @@ async function handleJoinInteraction(interaction) {
 module.exports = {
     commands: [panelCommand],
     interactions: { gianhap: handleJoinInteraction },
-    _internals: { handleJoinInteraction, buildReviewCard, buildPanel, isReviewer, REVIEW_CHANNEL_ID, MEMBER_ROLE_ID, REVIEWER_ROLE_IDS },
+    _internals: { CRITERIA, handleJoinInteraction, buildReviewCard, buildPanel, isReviewer, REVIEW_CHANNEL_ID, MEMBER_ROLE_ID, REVIEWER_ROLE_IDS },
 };

@@ -44,20 +44,20 @@ test('gửi form: lưu đơn, đăng thẻ vào kênh duyệt kèm phái và nú
     store = []; const sent = [];
     const fetched = [];
     const a = applicant({
-        customId: 'gianhap:form', fields: fields({ ten: 'Tiểu An', luc: '12k', gioithieu: 'Online tối' }),
+        customId: 'gianhap:form', fields: fields({ ten: 'Tiểu An', phai: 'Huyền Cơ', gio: '20h-24h, nghe call được', gioithieu: 'Online tối' }),
         client: { channels: { fetch: async (id) => { fetched.push(id); return { id, send: async (p) => { sent.push(p); return { id: 'm1' }; } }; } } },
     });
     await handleJoinInteraction(a);
     assert.deepStrictEqual(fetched, [REVIEW_CHANNEL_ID]);
     assert.strictEqual(store[0].messageId, 'm1');
     const s = textOf(sent[0]);
-    for (const part of ['Tiểu An', '12k', 'Online tối', 'Huyền Cơ', 'gianhap:approve:a1', 'gianhap:reject:a1', 'Đang chờ duyệt']) assert.ok(s.includes(part), part);
+    for (const part of ['Tiểu An', 'Phái chính', '20h-24h, nghe call được', 'Online tối', 'Huyền Cơ', 'gianhap:approve:a1', 'gianhap:reject:a1', 'Đang chờ duyệt']) assert.ok(s.includes(part), part);
     assert.match(a.calls.at(-1)[1], /Đã gửi đơn/);
 });
 
 test('gửi form: không đăng được vào kênh duyệt thì xóa đơn và báo lỗi', async () => {
     store = [];
-    const a = applicant({ customId: 'gianhap:form', fields: fields({ ten: 'A', luc: '1' }),
+    const a = applicant({ customId: 'gianhap:form', fields: fields({ ten: 'A', phai: 'Tố Vấn', gio: 'tối' }),
         client: { channels: { fetch: async () => ({ send: async () => { throw new Error('thiếu quyền'); } }) } } });
     await handleJoinInteraction(a);
     assert.strictEqual(store.length, 0);
@@ -74,7 +74,7 @@ function reviewer(customId, { roleIds = [REVIEWER_ROLE_IDS[0]], admin = false, t
 }
 
 test('duyệt: chỉ ban quản trị; duyệt xong gán Bang Chúng, gỡ Du học sinh, nhắn riêng, thẻ đổi trạng thái', async () => {
-    store = [{ _id: 'x1', guildId: 'g', userId: 'u1', userName: 'An', inGameName: 'A', power: '1', status: 'pending', channelId: 'c', messageId: 'm' }];
+    store = [{ _id: 'x1', guildId: 'g', userId: 'u1', userName: 'An', inGameName: 'A', mainClass: 'Tố Vấn', online: 'tối', status: 'pending', channelId: 'c', messageId: 'm' }];
     const stranger = reviewer('gianhap:approve:x1', { roleIds: ['khac'] });
     await handleJoinInteraction(stranger);
     assert.match(stranger.calls[0][1].content, /Chỉ ban quản trị/);
@@ -96,7 +96,7 @@ test('duyệt: chỉ ban quản trị; duyệt xong gán Bang Chúng, gỡ Du h�
 });
 
 test('duyệt: người nộp đã rời server hoặc bot không gán được role thì đơn vẫn chờ', async () => {
-    store = [{ _id: 'x2', guildId: 'g', userId: 'u1', inGameName: 'A', power: '1', status: 'pending' }];
+    store = [{ _id: 'x2', guildId: 'g', userId: 'u1', inGameName: 'A', mainClass: 'Tố Vấn', online: 'tối', status: 'pending' }];
     const left = reviewer('gianhap:approve:x2', { targetMember: null });
     await handleJoinInteraction(left);
     assert.strictEqual(store[0].status, 'pending');
@@ -111,7 +111,7 @@ test('duyệt: người nộp đã rời server hoặc bot không gán được 
 });
 
 test('từ chối: nút mở form lý do; gửi form thì đổi trạng thái và nhắn riêng kèm lý do', async () => {
-    store = [{ _id: 'x3', guildId: 'g', userId: 'u1', inGameName: 'A', power: '1', status: 'pending', channelId: 'c', messageId: 'm' }];
+    store = [{ _id: 'x3', guildId: 'g', userId: 'u1', inGameName: 'A', mainClass: 'Tố Vấn', online: 'tối', status: 'pending', channelId: 'c', messageId: 'm' }];
     const open = reviewer('gianhap:reject:x3');
     await handleJoinInteraction(open);
     assert.strictEqual(open.calls[0][0], 'showModal');
@@ -125,5 +125,12 @@ test('từ chối: nút mở form lý do; gửi form thì đổi trạng thái v
 });
 
 test('buildReviewCard: chưa chọn phái thì ghi rõ', () => {
-    assert.ok(textOf(buildReviewCard({ _id: 'z', userId: 'u', inGameName: 'A', power: '1', status: 'pending' })).includes('chưa chọn'));
+    assert.ok(textOf(buildReviewCard({ _id: 'z', userId: 'u', inGameName: 'A', mainClass: 'Tố Vấn', online: 'tối', status: 'pending' })).includes('chưa chọn'));
+});
+
+test('bảng nộp đơn nêu đủ 4 tiêu chí, không nêu tên bang khác', () => {
+    assert.strictEqual(feature._internals.CRITERIA.length, 4);
+    const panel = textOf(feature._internals.buildPanel({}));
+    for (const part of ['Chuyên cần bang chiến', 'Nghe call', 'Mic không bắt buộc', 'Bảo mật nội bộ', 'Ứng xử', 'gianhap:apply']) assert.ok(panel.includes(part), part);
+    assert.ok(!panel.includes('Thiên Tuyết'));
 });
