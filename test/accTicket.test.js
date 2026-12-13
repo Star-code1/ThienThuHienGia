@@ -42,10 +42,11 @@ test('createTicket: số thứ tự tăng dần theo server', async () => {
     assert.deepStrictEqual([a.number, b.number, c.number], [1, 2, 1]);
 });
 
-test('thẻ ticket ghi rõ phái, hướng, ghi chú và luật không động tới tài nguyên', () => {
-    const t = { _id: 'x', number: 7, guildId: 'g', creatorId: 'u1', creatorName: 'An', phai: 'cuuLinh', loai: 'PUSH TRỤ', ghichu: 'Mới lên acc', status: 'open' };
+test('thẻ ticket ghi rõ phái, hướng, ghi chú do người tạo nhập (không có dòng cố định)', () => {
+    const t = { _id: 'x', number: 7, guildId: 'g', creatorId: 'u1', creatorName: 'An', phai: 'cuuLinh', loai: 'PUSH TRỤ', ghichu: 'Không động tới tài nguyên nào', status: 'open' };
     const s = textOf(buildTicketCard(t));
-    for (const part of ['#7', 'Cửu Linh', 'PUSH TRỤ', 'Mới lên acc', 'không động tới tài nguyên nào', 'Chưa có người nhận khám', 'accticket:claim:x']) assert.ok(s.includes(part), part);
+    for (const part of ['#7', 'Cửu Linh', 'PUSH TRỤ', 'Không động tới tài nguyên nào', 'Chưa có người nhận khám', 'accticket:claim:x']) assert.ok(s.includes(part), part);
+    assert.ok(!textOf(buildTicketCard({ ...t, ghichu: '' })).includes('tài nguyên'), 'ghi chú trống thì không tự thêm quy tắc');
 });
 
 function interactionFor(customId, userId, { admin = false } = {}) {
@@ -129,18 +130,20 @@ test('danh sách dài: chỉ hiện 20 ticket mỗi nhóm kèm số còn lại',
     assert.ok(listLine(many[0]).includes('#1'));
 });
 
-test('/taoticket: đăng thẻ vào kênh, lưu messageId, trả link cho người tạo', async () => {
+test('/taoticket: đăng thẻ vào kênh ticket (không phải kênh hiện tại), lưu messageId, trả link', async () => {
     store = [];
-    const sent = []; const replies = [];
+    const sent = []; const replies = []; const fetched = [];
     const interaction = {
-        guildId: 'g', channelId: 'ch', user: { id: 'u1' }, member: { displayName: 'An' }, client: {},
+        guildId: 'g', channelId: 'kenh-dang-go', user: { id: 'u1' }, member: { displayName: 'An' },
         options: opts({ phai: 'longNgam', huong: 'PVP', ghichu: 'acc mới' }),
-        channel: { id: 'ch', send: async (p) => { sent.push(p); return { id: 'msg1', channelId: 'ch' }; } },
+        channel: { id: 'kenh-dang-go', send: async () => assert.fail('không được đăng vào kênh hiện tại') },
+        client: { channels: { fetch: async (id) => { fetched.push(id); return { id, send: async (p) => { sent.push(p); return { id: 'msg1', channelId: id }; } }; } } },
         deferReply: async () => {}, editReply: async (m) => replies.push(m),
     };
     await taoticket.execute(interaction);
     assert.strictEqual(store[0].messageId, 'msg1');
     assert.strictEqual(store[0].creatorName, 'An');
     assert.ok(textOf(sent[0]).includes('Long Ngâm'));
-    assert.match(replies[0], /discord\.com\/channels\/g\/ch\/msg1/);
+    assert.deepStrictEqual(fetched, ['1489583790178172979']);
+    assert.ok(replies[0].includes('discord.com/channels/g/1489583790178172979/msg1'));
 });

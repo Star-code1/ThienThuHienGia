@@ -10,6 +10,7 @@ const { getDisplayName } = require('../../shared/utils/nameHelper');
 const { logoUrl } = require('../../shared/ui/card');
 const { KINDS, phaiOf, ticketUrl, buildTicketCard, buildListCard } = require('./ticketCard');
 
+const TICKET_CHANNEL_ID = '1489583790178172979';
 const EPHEMERAL = 64;
 const LIST_LIMIT = 200;
 const VIEWS = {
@@ -41,11 +42,15 @@ const taoticketCommand = {
         .setDescription('🩺 Gửi ticket nhờ khám acc')
         .addStringOption((o) => o.setName('phai').setDescription('Phái của acc').setRequired(true).addChoices(...phaiChoices))
         .addStringOption((o) => o.setName('huong').setDescription('Khám theo hướng nào').setRequired(true).addChoices(...kindChoices))
-        .addStringOption((o) => o.setName('ghichu').setDescription('Ghi chú thêm (không bắt buộc)').setRequired(false).setMaxLength(500)),
+        .addStringOption((o) => o.setName('ghichu').setDescription('Ghi chú, ví dụ: không động tới tài nguyên nào (không bắt buộc)').setRequired(false).setMaxLength(500)),
 
     async execute(interaction) {
         if (!interaction.guildId) return interaction.reply({ content: 'Lệnh này chỉ dùng trong server.', flags: EPHEMERAL });
         await interaction.deferReply({ flags: EPHEMERAL });
+
+        // Ticket luôn được gửi vào kênh ticket chung, không phải kênh đang gõ lệnh
+        const channel = await interaction.client.channels.fetch(TICKET_CHANNEL_ID).catch(() => null);
+        if (!channel?.send) return interaction.editReply('⚠️ Không tìm thấy kênh ticket (bot chưa vào kênh hoặc thiếu quyền xem).');
 
         const ticket = await createTicket({
             guildId: interaction.guildId,
@@ -57,7 +62,6 @@ const taoticketCommand = {
         });
 
         try {
-            const channel = interaction.channel ?? await interaction.client.channels.fetch(interaction.channelId);
             const message = await channel.send(buildTicketCard(ticket, { logo: logoUrl(interaction.client) }));
             ticket.channelId = message.channelId ?? channel.id;
             ticket.messageId = message.id;
@@ -66,7 +70,7 @@ const taoticketCommand = {
         } catch (err) {
             console.error('❌ [Ticket] Không đăng được thẻ ticket:', err);
             await Ticket.updateOne({ _id: ticket._id }, { $set: { status: 'cancelled' } }).catch(() => {});
-            await interaction.editReply('⚠️ Không đăng được ticket vào kênh này (bot thiếu quyền Gửi tin), ticket chưa được tạo.');
+            await interaction.editReply('⚠️ Không đăng được ticket vào kênh ticket (bot thiếu quyền Gửi tin), ticket chưa được tạo.');
         }
     },
 };
@@ -148,5 +152,5 @@ async function handleTicketButton(interaction) {
 module.exports = {
     commands: [taoticketCommand, xemticketCommand],
     interactions: { accticket: handleTicketButton },
-    _internals: { createTicket, handleTicketButton, VIEWS },
+    _internals: { TICKET_CHANNEL_ID, createTicket, handleTicketButton, VIEWS },
 };

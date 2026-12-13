@@ -4,7 +4,6 @@ const { buildCard, GOLD, WINE } = require('../../shared/ui/card');
 const { CLASSES } = require('../attendance/constants');
 
 const KINDS = ['PVE', 'PVP', 'PUSH TRỤ'];
-const RESOURCE_RULE = '🔒 Khám acc: **không động tới tài nguyên nào**';
 const MAX_PER_SECTION = 20;
 
 const STATUS = {
@@ -54,7 +53,7 @@ function buildTicketCard(t, { logo = null } = {}) {
         title: `🩺 TICKET KHÁM ACC #${t.number}`,
         subtitle: `${t.creatorName || 'Thành viên'} gửi`,
         sections: [
-            [`**Phái:** ${phaiOf(t.phai)}`, `**Hướng đi:** ${t.loai}`, `**Ghi chú:** ${t.ghichu ? clip(t.ghichu, 500) : '*(không có)*'}`, RESOURCE_RULE].join('\n'),
+            [`**Phái:** ${phaiOf(t.phai)}`, `**Hướng đi:** ${t.loai}`, `**Ghi chú:** ${t.ghichu ? clip(t.ghichu, 500) : '*(không có)*'}`].join('\n'),
             statusLine(t),
         ],
         rows: buttonsFor(t),
@@ -89,4 +88,4 @@ function buildListCard(tickets, { filterText = '', logo = null } = {}) {
     });
 }
 
-module.exports = { KINDS, STATUS, RESOURCE_RULE, phaiOf, ticketUrl, buttonsFor, buildTicketCard, buildListCard, listLine };
+module.exports = { KINDS, STATUS, phaiOf, ticketUrl, buttonsFor, buildTicketCard, buildListCard, listLine };
