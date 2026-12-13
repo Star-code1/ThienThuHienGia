@@ -2,11 +2,13 @@ const { SlashCommandBuilder, ChannelType } = require('discord.js');
 const Event = require('../models/Event');
 const { buildEventMessage } = require('../builders/attendanceEmbed');
 const { logoUrl } = require('../../../shared/ui/card');
+const { STAFF_COMMAND_PERMISSION, requireStaff } = require('../../../shared/staff');
 
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('diemdanh')
-    .setDescription('Tạo sự kiện điểm danh bang chiến mới')
+    .setDescription('Tạo sự kiện điểm danh bang chiến mới (ban quản trị)')
+    .setDefaultMemberPermissions(STAFF_COMMAND_PERMISSION)
     .addStringOption(opt =>
       opt.setName('ten').setDescription('Tên sự kiện (vd: Bang Chiến 4/7)').setRequired(true)
     )
@@ -21,6 +23,7 @@ module.exports = {
     ),
 
   async execute(interaction, client) {
+    if (!(await requireStaff(interaction))) return;
     await interaction.deferReply({ flags: 64 });
 
     const ten  = interaction.options.getString('ten');

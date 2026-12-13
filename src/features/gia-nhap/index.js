@@ -5,7 +5,7 @@
  * /panelgianhap — đăng bảng có nút "Nộp đơn" vào kênh hiện tại (chạy một lần ở kênh chọn-phái).
  */
 const {
-    SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+    SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
     ModalBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const App = require('./models/JoinApplication');
@@ -13,15 +13,12 @@ const { CLASSES } = require('../attendance/constants');
 const { buildCard, logoUrl, GOLD, WINE } = require('../../shared/ui/card');
 const { getDisplayName } = require('../../shared/utils/nameHelper');
 const welcome = require('./welcome');
+const { STAFF_ROLE_IDS, STAFF_COMMAND_PERMISSION, isStaff, requireStaff } = require('../../shared/staff');
 
 const MEMBER_ROLE_ID = '1438967271149146302';   // Bang Chúng
 const GUEST_ROLE_ID = '1477346550173663322';    // Du học sinh
 const REVIEW_CHANNEL_ID = '1446717128769278083'; // ┃duyệt-gia-nhập
-const REVIEWER_ROLE_IDS = [
-    '1438965974345842768', // Đương Gia
-    '1438966724082012290', // Đường/ Phó Đường Chủ
-    '1438967478200963237', // Trí Giả Cơ
-];
+const REVIEWER_ROLE_IDS = STAFF_ROLE_IDS; // ban quản trị duyệt đơn
 const EPHEMERAL = 64;
 
 /** Tiêu chí gia nhập (hiện trên bảng nộp đơn). Mục 3, 4 áp dụng cho cả Du học sinh. */
@@ -35,10 +32,7 @@ const NO_MENTIONS = { parse: [] };
 const clip = (t, n) => (String(t).length <= n ? String(t) : String(t).slice(0, n - 1) + '…');
 const unix = (d) => Math.floor(new Date(d || Date.now()).getTime() / 1000);
 
-const isReviewer = (interaction) => Boolean(
-    interaction.memberPermissions?.has?.(PermissionFlagsBits.Administrator)
-    || REVIEWER_ROLE_IDS.some((id) => interaction.member?.roles?.cache?.has?.(id)),
-);
+const isReviewer = isStaff;
 
 /** Phái của người nộp = role trùng tên phái (do Onboarding gán). */
 const classesOf = (member) => CLASSES.filter((c) => member?.roles?.cache?.some?.((r) => r.name === c.label)).map((c) => `${c.emoji} ${c.label}`);
@@ -110,8 +104,9 @@ const panelCommand = {
     data: new SlashCommandBuilder()
         .setName('panelgianhap')
         .setDescription('📝 Đăng bảng có nút "Nộp đơn gia nhập" vào kênh này')
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+        .setDefaultMemberPermissions(STAFF_COMMAND_PERMISSION),
     async execute(interaction) {
+        if (!(await requireStaff(interaction))) return;
         await interaction.channel.send(buildPanel(interaction.client));
         await interaction.reply({ content: '✅ Đã đăng bảng nộp đơn gia nhập vào kênh này.', flags: EPHEMERAL });
     },

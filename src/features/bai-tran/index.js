@@ -2,7 +2,8 @@
  * /taotran — tạo bài đăng trận (Bang chiến / Scrim) trong kênh diễn đàn.
  * /themvideo — gửi link YouTube vào một bài đăng đã có (chọn từ danh sách).
  */
-const { SlashCommandBuilder, PermissionFlagsBits, ChannelFlags } = require('discord.js');
+const { SlashCommandBuilder, ChannelFlags } = require('discord.js');
+const { STAFF_COMMAND_PERMISSION, isStaff, requireStaff } = require('../../shared/staff');
 const { DEFAULT_TEAM, clip, squash, parseDate, buildTitle, parseYoutube } = require('./helpers');
 
 const BAI_TRAN_CHANNEL_ID = '1567164714734067732';
@@ -49,7 +50,7 @@ const taotranCommand = {
     data: new SlashCommandBuilder()
         .setName('taotran')
         .setDescription('🏟️ Tạo bài đăng trận Bang chiến / Scrim trong kênh diễn đàn')
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+        .setDefaultMemberPermissions(STAFF_COMMAND_PERMISSION)
         .addStringOption((o) => o.setName('ngay').setDescription('Ngày thi đấu DD/MM/YYYY, ví dụ 21/11/2026').setRequired(true).setMaxLength(10))
         .addStringOption((o) => o.setName('loai').setDescription('Loại trận').setRequired(true)
             .addChoices(...KINDS.map((k) => ({ name: k, value: k }))))
@@ -57,6 +58,7 @@ const taotranCommand = {
         .addStringOption((o) => o.setName('doi1').setDescription(`Đội nhà (bỏ trống = ${DEFAULT_TEAM})`).setRequired(false).setMaxLength(40)),
 
     async execute(interaction) {
+        if (!(await requireStaff(interaction))) return;
         const date = parseDate(interaction.options.getString('ngay'));
         if (!date) return interaction.reply({ content: '⚠️ Ngày không hợp lệ, nhập dạng DD/MM/YYYY (ví dụ 21/11/2026).', flags: 64 });
         const team2 = squash(interaction.options.getString('doi2'));
@@ -92,12 +94,13 @@ const themvideoCommand = {
     data: new SlashCommandBuilder()
         .setName('themvideo')
         .setDescription('🎬 Gửi link YouTube vào một bài đăng trận')
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+        .setDefaultMemberPermissions(STAFF_COMMAND_PERMISSION)
         .addStringOption((o) => o.setName('baidang').setDescription('Chọn bài đăng trong danh sách').setRequired(true).setAutocomplete(true))
         .addStringOption((o) => o.setName('link').setDescription('Link YouTube').setRequired(true).setMaxLength(300))
         .addStringOption((o) => o.setName('ghichu').setDescription('Ghi chú cho video (không bắt buộc)').setRequired(false).setMaxLength(200)),
 
     async autocomplete(interaction) {
+        if (!isStaff(interaction)) return interaction.respond([]);
         const query = squash(interaction.options.getFocused()).toLowerCase();
         const posts = await listPosts(interaction.client);
         const choices = posts
@@ -108,6 +111,7 @@ const themvideoCommand = {
     },
 
     async execute(interaction) {
+        if (!(await requireStaff(interaction))) return;
         const url = parseYoutube(interaction.options.getString('link'));
         if (!url) return interaction.reply({ content: '⚠️ Đây không phải link YouTube hợp lệ.', flags: 64 });
         const note = squash(interaction.options.getString('ghichu'));

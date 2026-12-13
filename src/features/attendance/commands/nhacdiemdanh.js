@@ -1,4 +1,5 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { STAFF_COMMAND_PERMISSION, requireStaff } = require('../../../shared/staff');
 const Event = require('../models/Event');
 const { cardFromPayload, logoUrl } = require('../../../shared/ui/card');
 const {
@@ -36,7 +37,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('nhacdiemdanh')
     .setDescription('Gửi thông báo DM nhắc nhở thành viên có role tham gia bang chiến')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .setDefaultMemberPermissions(STAFF_COMMAND_PERMISSION)
     .addStringOption((opt) =>
       opt
         .setName('loai')
@@ -50,6 +51,7 @@ module.exports = {
     ),
 
   async execute(interaction, client) {
+    if (!(await requireStaff(interaction))) return;
     const kind = KINDS[interaction.options.getString('loai')];
     if (!kind) return;
 

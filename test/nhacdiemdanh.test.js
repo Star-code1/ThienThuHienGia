@@ -18,6 +18,7 @@ const makeInteraction = () => {
   const used = [];
   return {
     used,
+    member: { roles: { cache: new Set(['1438965974345842768']) } }, // Đương Gia
     options: { getString: () => 'unvoted' },
     reply: async (p) => { used.push(['reply', p]); },
     deferReply: async () => { used.push(['deferReply']); },

@@ -3,11 +3,12 @@
  * /taoticket  — gửi ticket (phái, PVE/PVP/Push trụ, ghi chú) kèm nút Nhận khám.
  * /xemticket  — xem danh sách: ticket nào ai nhận, ticket nào chưa có người nhận.
  */
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
 const Ticket = require('./models/Ticket');
 const { CLASSES } = require('../attendance/constants');
 const { getDisplayName } = require('../../shared/utils/nameHelper');
 const { logoUrl } = require('../../shared/ui/card');
+const { isStaff } = require('../../shared/staff');
 const { KINDS, phaiOf, ticketUrl, buildTicketCard, buildListCard } = require('./ticketCard');
 
 const TICKET_CHANNEL_ID = '1489583790178172979';
@@ -105,7 +106,7 @@ const xemticketCommand = {
     },
 };
 
-const canManage = (interaction) => Boolean(interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild));
+const canManage = (interaction) => isStaff(interaction); // ban quản trị: Đương Gia, Đường/Phó Đường Chủ, Trí Giả Cơ
 
 /** customId: accticket:<claim|release|done|cancel>:<ticketId> */
 async function handleTicketButton(interaction) {

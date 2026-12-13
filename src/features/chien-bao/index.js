@@ -2,7 +2,8 @@
  * /chienbao — đọc ảnh tổng kết Bang chiến bằng AI, viết bài Chiến Báo và đăng vào kênh Chiến Báo
  * (kênh diễn đàn: mỗi bài là một chủ đề; kênh chữ: đăng thành các tin liên tiếp).
  */
-const { SlashCommandBuilder, PermissionFlagsBits, AttachmentBuilder, ChannelType, ChannelFlags } = require('discord.js');
+const { SlashCommandBuilder, AttachmentBuilder, ChannelType, ChannelFlags } = require('discord.js');
+const { STAFF_COMMAND_PERMISSION, requireStaff } = require('../../shared/staff');
 const { callMultiProviderAI } = require('../../services/aiProviders');
 const { loadImages } = require('../ai-chat/images');
 const { SYSTEM_PROMPT } = require('./prompt');
@@ -60,13 +61,14 @@ const chienbaoCommand = {
     data: new SlashCommandBuilder()
         .setName('chienbao')
         .setDescription('📜 Sử Quan đọc ảnh tổng kết Bang chiến và đăng bài Chiến Báo')
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+        .setDefaultMemberPermissions(STAFF_COMMAND_PERMISSION)
         .addAttachmentOption((o) => o.setName('anh1').setDescription('Ảnh tổng kết trận 1').setRequired(true))
         .addAttachmentOption((o) => o.setName('anh2').setDescription('Ảnh tổng kết trận 2 (nếu có)').setRequired(false))
         .addStringOption((o) => o.setName('ngay').setDescription('Ngày thi đấu, ví dụ 19/12 (không bắt buộc)').setRequired(false).setMaxLength(20))
         .addStringOption((o) => o.setName('ghichu').setDescription('Bối cảnh cho bài viết, ví dụ: trận "Đại chiến Làng Lá" (không bắt buộc)').setRequired(false).setMaxLength(300)),
 
     async execute(interaction) {
+        if (!(await requireStaff(interaction))) return;
         if (running) {
             return interaction.reply({ content: '⏳ Sử Quan đang viết một bài Chiến Báo khác, đạo hữu chờ chút nhé.', flags: 64 });
         }

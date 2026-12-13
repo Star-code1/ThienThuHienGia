@@ -1,5 +1,6 @@
 const { SlashCommandBuilder } = require('discord.js');
 const Event = require('../models/Event');
+const { isStaff } = require('../../../shared/staff');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -12,7 +13,7 @@ module.exports = {
   async execute(interaction) {
     await interaction.deferReply({ flags: 64 });
 
-    if (!interaction.member.permissions.has('ManageMessages')) {
+    if (!isStaff(interaction) && !interaction.member.permissions.has('ManageMessages')) {
       await interaction.editReply('❌ Bạn không có quyền xoá sự kiện.');
       return;
     }

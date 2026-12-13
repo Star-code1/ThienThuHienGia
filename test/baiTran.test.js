@@ -25,12 +25,14 @@ test('parseYoutube: nhận các dạng link YouTube, từ chối link khác', ()
     for (const u of ['https://vimeo.com/123456', 'https://evil.com/watch?v=dQw4w9WgXcQ', 'https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ', 'javascript:alert(1)', 'abc', 'https://www.youtube.com/']) assert.strictEqual(parseYoutube(u), null, u);
 });
 
+const staffMember = { roles: { cache: new Set(['1438966724082012290']) } }; // Đường/ Phó Đường Chủ (không có Quản lý Server)
 const opts = (map) => ({ getString: (k) => map[k] ?? null, getFocused: () => map.focused ?? '' });
 
 test('/taotran: tạo bài diễn đàn đúng tiêu đề; ngày sai thì từ chối', async () => {
     let created; const replies = [];
     const forum = { threads: { create: async (o) => { created = o; return { url: 'https://t' }; } }, flags: { has: () => true }, availableTags: [{ id: '1', name: 'BANG CHIẾN' }, { id: '2', name: 'SCRIM' }, { id: '3', name: 'Thắng' }] };
     const interaction = {
+        member: staffMember,
         options: opts({ ngay: '21/11/2026', loai: 'SCRIM', doi2: 'Thiên Tuyết' }),
         client: { channels: { fetch: async () => forum } },
         reply: async (m) => replies.push(m), deferReply: async () => {}, editReply: async (m) => replies.push(m),
@@ -54,11 +56,11 @@ test('/themvideo: autocomplete lọc theo chữ gõ; gửi link vào đúng bài
     const client = { channels: { fetch: async (id) => (id === BAI_TRAN_CHANNEL_ID ? forum : id === target.id ? target : { parentId: 'khac' }) } };
 
     let responded;
-    await themvideo.autocomplete({ options: opts({ focused: 'bang' }), client, respond: async (c) => { responded = c; } });
+    await themvideo.autocomplete({ member: staffMember, options: opts({ focused: 'bang' }), client, respond: async (c) => { responded = c; } });
     assert.deepStrictEqual(responded, [{ name: '21/11/2026 BANG CHIẾN TTM VS TT', value: '100000000000000002' }]);
 
     const replies = [];
-    const base = { client, deferReply: async () => {}, editReply: async (m) => replies.push(m), reply: async (m) => replies.push(m), user: { id: '9' } };
+    const base = { member: staffMember, client, deferReply: async () => {}, editReply: async (m) => replies.push(m), reply: async (m) => replies.push(m), user: { id: '9' } };
     await themvideo.execute({ ...base, options: opts({ baidang: target.id, link: 'https://youtu.be/dQw4w9WgXcQ', ghichu: 'Full trận' }) });
     assert.match(sent[0].content, /Full trận/);
     assert.match(sent[0].content, /watch\?v=dQw4w9WgXcQ/);
