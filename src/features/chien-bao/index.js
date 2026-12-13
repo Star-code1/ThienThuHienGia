@@ -23,12 +23,13 @@ let running = false;
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
-function buildUserPrompt({ date, matches, cropped }) {
+function buildUserPrompt({ date, matches, cropped, note }) {
     const dateLine = date ? `Ngày thi đấu: ${date}.` : 'Không có ngày thi đấu, hãy ghi "BANG CHIẾN" trong tiêu đề.';
     const what = cropped
         ? `ảnh đã cắt đôi (Trái -> Phải) của ${matches} trận (${matches * 2} ảnh, theo đúng thứ tự: trái trận 1, phải trận 1${matches > 1 ? ', trái trận 2, phải trận 2' : ''})`
         : `ảnh đầy đủ của ${matches} trận`;
-    return `${dateLine} Dưới đây là ${what}:`;
+    const noteLine = note ? ` Ghi chú bối cảnh từ quản trị (dùng làm cảm hứng cho bài, không bịa thêm): ${note}.` : '';
+    return `${dateLine}${noteLine} Dưới đây là ${what}:`;
 }
 
 /** Đăng bài: tiêu đề + ảnh gốc ở tin đầu, phần còn lại nối tiếp. Trả về link bài. */
@@ -61,7 +62,8 @@ const chienbaoCommand = {
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addAttachmentOption((o) => o.setName('anh1').setDescription('Ảnh tổng kết trận 1').setRequired(true))
         .addAttachmentOption((o) => o.setName('anh2').setDescription('Ảnh tổng kết trận 2 (nếu có)').setRequired(false))
-        .addStringOption((o) => o.setName('ngay').setDescription('Ngày thi đấu, ví dụ 19/12 (không bắt buộc)').setRequired(false).setMaxLength(20)),
+        .addStringOption((o) => o.setName('ngay').setDescription('Ngày thi đấu, ví dụ 19/12 (không bắt buộc)').setRequired(false).setMaxLength(20))
+        .addStringOption((o) => o.setName('ghichu').setDescription('Bối cảnh cho bài viết, ví dụ: trận "Đại chiến Làng Lá" (không bắt buộc)').setRequired(false).setMaxLength(300)),
 
     async execute(interaction) {
         if (running) {
@@ -77,6 +79,7 @@ const chienbaoCommand = {
         try {
             await interaction.deferReply({ flags: 64 });
             const date = interaction.options.getString('ngay')?.trim() || '';
+            const note = interaction.options.getString('ghichu')?.trim() || '';
 
             const channel = await interaction.client.channels.fetch(CHIENBAO_CHANNEL_ID).catch(() => null);
             if (!channel) return interaction.editReply('⚠️ Không tìm thấy kênh Chiến Báo (bot chưa vào kênh hoặc thiếu quyền xem).');
@@ -95,7 +98,7 @@ const chienbaoCommand = {
             try {
                 raw = await callMultiProviderAI({
                     systemPrompt: SYSTEM_PROMPT,
-                    userPrompt: buildUserPrompt({ date, matches: Math.min(originals.length, MAX_MATCHES), cropped }),
+                    userPrompt: buildUserPrompt({ date, matches: Math.min(originals.length, MAX_MATCHES), cropped, note }),
                     images: aiImages,
                     ...AI_OPTIONS,
                 });
