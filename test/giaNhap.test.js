@@ -65,10 +65,10 @@ test('gửi form: không đăng được vào kênh duyệt thì xóa đơn và 
 });
 
 function reviewer(customId, { roleIds = [REVIEWER_ROLE_IDS[0]], admin = false, targetMember } = {}) {
-    const calls = []; const added = []; const removed = []; const dms = []; const welcomes = [];
+    const calls = []; const added = []; const removed = []; const dms = [];
     const member = targetMember === null ? null : { user: { send: async (m) => dms.push(m), displayAvatarURL: () => 'https://cdn.test/a.png' }, roles: { cache: new Set(targetMember?.has || []), add: async (id) => added.push(id), remove: async (id) => removed.push(id) } };
     if (member) member.roles.cache.has = (id) => (targetMember?.has || []).includes(id);
-    return { calls, added, removed, dms, welcomes, customId, user: { id: 'rv', tag: 'rv#0' }, member: { roles: roles(roleIds) }, memberPermissions: { has: () => admin }, client: { users: { fetch: async () => ({ send: async (m) => dms.push(m) }) }, channels: { fetch: async (id) => (id === feature._internals.WELCOME_CHANNEL_ID ? { send: async (p) => welcomes.push(p) } : null) } },
+    return { calls, added, removed, dms, customId, user: { id: 'rv', tag: 'rv#0' }, member: { roles: roles(roleIds) }, memberPermissions: { has: () => admin }, client: { users: { fetch: async () => ({ send: async (m) => dms.push(m) }) }, channels: { fetch: async () => null } },
         guild: { members: { fetch: async () => member } }, fields: fields({ lydo: 'Chưa đủ lực chiến' }),
         reply: async (m) => calls.push(['reply', m]), update: async (m) => calls.push(['update', m]), followUp: async (m) => calls.push(['followUp', m]), showModal: async (m) => calls.push(['showModal', m]), isFromMessage: () => true };
 }
@@ -135,21 +135,57 @@ test('bảng nộp đơn nêu đủ 4 tiêu chí, không nêu tên bang khác', 
     assert.ok(!panel.includes('Thiên Tuyết'));
 });
 
-test('duyệt xong: gửi tin chào mừng gia nhập vào kênh chung, chỉ tag người mới, gợi ý đổi biệt danh', async () => {
-    store = [{ _id: 'w1', guildId: 'g', userId: 'u1', userName: 'An', inGameName: 'Tiểu An', mainClass: 'Tố Vấn', online: 'tối', status: 'pending', channelId: 'c', messageId: 'm' }];
-    const ok = reviewer('gianhap:approve:w1', { targetMember: { has: [] } });
-    await handleJoinInteraction(ok);
-    assert.strictEqual(ok.welcomes.length, 1);
-    const s = textOf(ok.welcomes[0]);
-    for (const part of ['CHÀO MỪNG GIA NHẬP', '<@u1>', 'chính thức gia nhập', 'chữ nghĩa hóa thành võ đạo', 'Tiểu An', '1515709357856264212', 'https://cdn.test/a.png']) assert.ok(s.includes(part), part);
-    assert.deepStrictEqual(ok.welcomes[0].allowedMentions, { users: ['u1'] });
+// ---- Chào người mới vào server ----
+const welcomeMod = require('../src/features/gia-nhap/welcome');
+const { Events } = require('discord.js');
+const [onAdd, onUpdate] = welcomeMod.events;
+const newMember = (id, { pending = false, bot = false } = {}, sent = []) => ({ id, pending, user: { id, bot, displayAvatarURL: () => 'https://cdn.test/a.png' },
+    client: { channels: { fetch: async (cid) => ({ id: cid, send: async (p) => sent.push([cid, p]) }) } } });
+
+test('chào mừng: đăng ký đúng sự kiện, hệ thống không còn chào riêng lúc duyệt', () => {
+    assert.deepStrictEqual(feature.events.map((e) => e.name), [Events.GuildMemberAdd, Events.GuildMemberUpdate]);
 });
 
-test('gửi tin chào mừng lỗi thì việc duyệt vẫn thành công', async () => {
-    store = [{ _id: 'w2', guildId: 'g', userId: 'u1', inGameName: 'A', mainClass: 'Tố Vấn', online: 'tối', status: 'pending' }];
-    const ok = reviewer('gianhap:approve:w2', { targetMember: { has: [] } });
-    ok.client.channels.fetch = async () => { throw new Error('thiếu quyền'); };
-    await handleJoinInteraction(ok);
-    assert.strictEqual(store[0].status, 'approved');
-    assert.deepStrictEqual(ok.added, [MEMBER_ROLE_ID]);
+test('chào mừng chung: Bang Chúng được hướng tới chọn-phái ghi danh, Du học sinh cứ giao lưu, tag đúng người mới', async () => {
+    welcomeMod._recent.clear();
+    const sent = [];
+    await onAdd.execute(newMember('u1', {}, sent));
+    assert.strictEqual(sent.length, 1);
+    assert.strictEqual(sent[0][0], welcomeMod.WELCOME_CHANNEL_ID);
+    const s = textOf(sent[0][1]);
+    for (const part of ['CHÀO MỪNG ĐẾN VỚI THIÊN THƯ MÔN', '<@u1>', 'chữ nghĩa hóa thành võ đạo', 'Nếu bạn là Bang Chúng', '<#1439920665036849172>', 'Nộp đơn gia nhập', 'Nếu bạn là Du học sinh', 'tên Ingame', 'https://cdn.test/a.png']) assert.ok(s.includes(part), part);
+    assert.deepStrictEqual(sent[0][1].allowedMentions, { users: ['u1'] });
+});
+
+test('chào mừng: chỉ chào sau khi qua form quy định; bot và vào lại liên tục không bị chào', async () => {
+    welcomeMod._recent.clear();
+    const sent = [];
+    await onAdd.execute(newMember('p1', { pending: true }, sent));
+    assert.strictEqual(sent.length, 0, 'đang chờ xác minh thì chưa chào');
+    await onUpdate.execute({ pending: true }, newMember('p1', { pending: false }, sent));
+    assert.strictEqual(sent.length, 1, 'xác minh xong thì chào');
+    await onUpdate.execute({ pending: false }, newMember('p1', { pending: false }, sent));
+    assert.strictEqual(sent.length, 1, 'cập nhật khác không chào');
+    await onAdd.execute(newMember('p1', {}, sent));
+    assert.strictEqual(sent.length, 1, 'vào lại trong 1 giờ không chào lặp');
+    await onAdd.execute(newMember('b1', { bot: true }, sent));
+    assert.strictEqual(sent.length, 1, 'bot không được chào');
+});
+
+test('chào mừng: gửi lỗi không làm hỏng bot và cho phép chào lại lần sau', async () => {
+    welcomeMod._recent.clear();
+    const m = newMember('e1');
+    m.client.channels.fetch = async () => { throw new Error('thiếu quyền'); };
+    await onAdd.execute(m);
+    assert.ok(!welcomeMod._recent.has('e1'));
+});
+
+test('chào mừng: vẫn chào được khi sự kiện cập nhật không có trạng thái cũ (bot nhớ người đang chờ xác minh)', async () => {
+    welcomeMod._recent.clear(); welcomeMod._awaiting.clear();
+    const sent = [];
+    await onAdd.execute(newMember('n1', { pending: true }, sent));
+    await onUpdate.execute(null, newMember('n1', { pending: false }, sent));
+    assert.strictEqual(sent.length, 1);
+    await onUpdate.execute(null, newMember('n2', { pending: false }, sent));
+    assert.strictEqual(sent.length, 1, 'người không nằm trong danh sách chờ thì không bị chào khi có cập nhật bất kỳ');
 });
