@@ -20,6 +20,17 @@ module.exports = {
         // Phản hồi không đi qua webhook khi có thể (tránh lệnh kẹt "đang suy nghĩ")
         const { flush } = wrapInteraction(interaction);
 
+        // Gợi ý tự động (autocomplete): không có reply, lỗi thì trả danh sách rỗng
+        if (interaction.isAutocomplete?.()) {
+            try {
+                await client.commands.get(interaction.commandName)?.autocomplete?.(interaction, client);
+            } catch (err) {
+                console.error('❌ Lỗi autocomplete:', err.message);
+                await interaction.respond([]).catch(() => {});
+            }
+            return;
+        }
+
         try {
             // 1. Slash Commands & Context Menu Commands
             if (interaction.isChatInputCommand() || interaction.isContextMenuCommand()) {
