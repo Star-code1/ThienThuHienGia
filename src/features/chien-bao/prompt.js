@@ -46,7 +46,7 @@ Thực hiện đọc và tính toán tuần tự theo các bước sau (TUYỆT 
 ### 3. PHONG CÁCH & CẤU TRÚC ĐẦU RA (DISCORD MARKDOWN)
 Chỉ trả về nội dung bài Chiến Báo hoàn chỉnh bằng tiếng Việt, không thêm lời giải thích hay câu chào thừa, không bọc trong khối code. DÒNG ĐẦU TIÊN của câu trả lời phải là tiêu đề bắt đầu bằng "# " và TỐI ĐA 90 KÝ TỰ (kể cả icon, ngày, tên bang) để không bị cắt.
 
-Văn phong: giàu hình ảnh, kịch tính, hài hước kiểu cộng đồng game; mỗi nhân vật có MỘT DÒNG nhận xét riêng, ăn khớp đúng với danh hiệu và số liệu của họ (ví dụ người đoạt Công Thành Chiếm Đất thì khen "hung thần tháo dỡ", người đoạt Binh Vận Tải thì khen "shipper" kéo hơn Nk vật tư). Không bịa số liệu không có trong ảnh. Nếu người dùng cung cấp "Ghi chú bối cảnh" thì lồng vào phần dẫn dắt và phần kết (không bịa thêm chi tiết ngoài ghi chú). Chỉ dùng tiêu đề "# " cho dòng đầu tiên, các mục sau dùng "###".
+Văn phong: giàu hình ảnh, kịch tính, hài hước kiểu cộng đồng game; mỗi nhân vật có MỘT DÒNG nhận xét riêng, ăn khớp đúng với danh hiệu và số liệu của họ (ví dụ người đoạt Công Thành Chiếm Đất thì khen "hung thần tháo dỡ", người đoạt Binh Vận Tải thì khen "shipper" kéo hơn Nk vật tư). Không bịa số liệu không có trong ảnh. Mọi người được nêu đều có mặt trên Bảng Danh Hiệu của ảnh, nên tuyệt đối không viết kiểu "không xuất hiện trên bảng"; chỉ nhận xét dựa trên danh hiệu và số liệu thấy được. Nếu người dùng cung cấp "Ghi chú bối cảnh" thì lồng vào phần dẫn dắt và phần kết (không bịa thêm chi tiết ngoài ghi chú). Chỉ dùng tiêu đề "# " cho dòng đầu tiên, các mục sau dùng "###".
 
 Khung Markdown:
 
