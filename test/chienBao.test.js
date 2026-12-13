@@ -85,3 +85,41 @@ test('normalizeTitle: luôn ra dạng 🔥 [CHIẾN BÁO ngày] ...', () => {
     assert.strictEqual(normalizeTitle('[CHIẾN BÁO 5/12] THIÊN THƯ MÔN', '19/12'), '🔥 [CHIẾN BÁO 19/12] THIÊN THƯ MÔN');
     assert.strictEqual(normalizeTitle('Tiêu đề lạ', '21/11'), 'Tiêu đề lạ');
 });
+
+// ---- Rà soát tiếng Việt ----
+const { ensureVietnamese, hasForeignScript, normalizePunctuation, stripForeignScript } = require('../src/features/chien-bao/review');
+const BAI = '# 🔥 [CHIẾN BÁO 21/11] TTM vs A 🔥\n\nTrận này anh em đánh rất hăng, giữ vững phòng tuyến đến phút cuối cùng nhé.';
+
+test('hasForeignScript: nhận ra Hán/Nhật/Hàn, bỏ qua tiếng Việt và emoji', () => {
+    assert.ok(hasForeignScript('bang 帮会 mạnh'));
+    assert.ok(hasForeignScript('ひらがな'));
+    assert.ok(hasForeignScript('한국어'));
+    assert.ok(!hasForeignScript('Tiếng Việt có dấu 🔥 ⚔️ ò ó S1l3nc3'));
+});
+
+test('normalizePunctuation / stripForeignScript', () => {
+    assert.strictEqual(normalizePunctuation('Xin chào，anh em！'), 'Xin chào, anh em! ');
+    assert.strictEqual(stripForeignScript('Bang 帮会 (战) rất mạnh'), 'Bang rất mạnh');
+});
+
+test('ensureVietnamese: bài sạch thì không gọi AI', async () => {
+    let called = false;
+    assert.strictEqual(await ensureVietnamese(BAI, { callAI: async () => { called = true; return ''; } }), BAI);
+    assert.strictEqual(called, false);
+});
+
+test('ensureVietnamese: có chữ Trung thì dùng bản AI viết lại', async () => {
+    const bad = BAI.replace('phòng tuyến', 'phòng tuyến 防线');
+    const good = BAI;
+    assert.strictEqual(await ensureVietnamese(bad, { callAI: async () => good }), good);
+});
+
+test('ensureVietnamese: AI vẫn sót, trả bản hỏng hoặc lỗi thì xóa thẳng ký tự lạ', async () => {
+    const bad = BAI.replace('phòng tuyến', 'phòng tuyến 防线');
+    for (const callAI of [async () => bad, async () => 'ngắn', async () => { throw new Error('AI lỗi'); }]) {
+        const out = await ensureVietnamese(bad, { callAI });
+        assert.ok(!hasForeignScript(out));
+        assert.match(out, /^# 🔥 \[CHIẾN BÁO 21\/11\]/);
+        assert.ok(out.includes('phòng tuyến'));
+    }
+});

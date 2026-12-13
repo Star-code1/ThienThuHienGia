@@ -6,6 +6,7 @@ const { SlashCommandBuilder, PermissionFlagsBits, AttachmentBuilder, ChannelType
 const { callMultiProviderAI } = require('../../services/aiProviders');
 const { loadImages } = require('../ai-chat/images');
 const { SYSTEM_PROMPT } = require('./prompt');
+const { ensureVietnamese } = require('./review');
 const { cropHalves, toDataUrl, parseReport, normalizeTitle, splitChunks, clip, THREAD_NAME_MAX } = require('./report');
 
 const CHIENBAO_CHANNEL_ID = '1443807812085092453';
@@ -107,6 +108,8 @@ const chienbaoCommand = {
                 return interaction.editReply('⚠️ Sử Quan chưa viết được bài (AI đang bận hoặc lỗi), đạo hữu thử lại sau ít phút nhé.');
             }
 
+            // Bước cuối: rà soát để toàn bài là tiếng Việt (không lẫn chữ Trung/Nhật/Hàn)
+            raw = await ensureVietnamese(raw);
             const parsed = parseReport(raw);
             const title = normalizeTitle(parsed.title, date);
             const body = parsed.body;
