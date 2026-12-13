@@ -65,10 +65,10 @@ test('gửi form: không đăng được vào kênh duyệt thì xóa đơn và 
 });
 
 function reviewer(customId, { roleIds = [REVIEWER_ROLE_IDS[0]], admin = false, targetMember } = {}) {
-    const calls = []; const added = []; const removed = []; const dms = [];
-    const member = targetMember === null ? null : { user: { send: async (m) => dms.push(m) }, roles: { cache: new Set(targetMember?.has || []), add: async (id) => added.push(id), remove: async (id) => removed.push(id) } };
+    const calls = []; const added = []; const removed = []; const dms = []; const welcomes = [];
+    const member = targetMember === null ? null : { user: { send: async (m) => dms.push(m), displayAvatarURL: () => 'https://cdn.test/a.png' }, roles: { cache: new Set(targetMember?.has || []), add: async (id) => added.push(id), remove: async (id) => removed.push(id) } };
     if (member) member.roles.cache.has = (id) => (targetMember?.has || []).includes(id);
-    return { calls, added, removed, dms, customId, user: { id: 'rv', tag: 'rv#0' }, member: { roles: roles(roleIds) }, memberPermissions: { has: () => admin }, client: { users: { fetch: async () => ({ send: async (m) => dms.push(m) }) }, channels: { fetch: async () => null } },
+    return { calls, added, removed, dms, welcomes, customId, user: { id: 'rv', tag: 'rv#0' }, member: { roles: roles(roleIds) }, memberPermissions: { has: () => admin }, client: { users: { fetch: async () => ({ send: async (m) => dms.push(m) }) }, channels: { fetch: async (id) => (id === feature._internals.WELCOME_CHANNEL_ID ? { send: async (p) => welcomes.push(p) } : null) } },
         guild: { members: { fetch: async () => member } }, fields: fields({ lydo: 'Chưa đủ lực chiến' }),
         reply: async (m) => calls.push(['reply', m]), update: async (m) => calls.push(['update', m]), followUp: async (m) => calls.push(['followUp', m]), showModal: async (m) => calls.push(['showModal', m]), isFromMessage: () => true };
 }
@@ -133,4 +133,23 @@ test('bảng nộp đơn nêu đủ 4 tiêu chí, không nêu tên bang khác', 
     const panel = textOf(feature._internals.buildPanel({}));
     for (const part of ['Chuyên cần bang chiến', 'Nghe call', 'Mic không bắt buộc', 'Bảo mật nội bộ', 'Ứng xử', 'gianhap:apply']) assert.ok(panel.includes(part), part);
     assert.ok(!panel.includes('Thiên Tuyết'));
+});
+
+test('duyệt xong: gửi tin chào mừng gia nhập vào kênh chung, chỉ tag người mới, gợi ý đổi biệt danh', async () => {
+    store = [{ _id: 'w1', guildId: 'g', userId: 'u1', userName: 'An', inGameName: 'Tiểu An', mainClass: 'Tố Vấn', online: 'tối', status: 'pending', channelId: 'c', messageId: 'm' }];
+    const ok = reviewer('gianhap:approve:w1', { targetMember: { has: [] } });
+    await handleJoinInteraction(ok);
+    assert.strictEqual(ok.welcomes.length, 1);
+    const s = textOf(ok.welcomes[0]);
+    for (const part of ['CHÀO MỪNG GIA NHẬP', '<@u1>', 'chính thức gia nhập', 'chữ nghĩa hóa thành võ đạo', 'Tiểu An', '1515709357856264212', 'https://cdn.test/a.png']) assert.ok(s.includes(part), part);
+    assert.deepStrictEqual(ok.welcomes[0].allowedMentions, { users: ['u1'] });
+});
+
+test('gửi tin chào mừng lỗi thì việc duyệt vẫn thành công', async () => {
+    store = [{ _id: 'w2', guildId: 'g', userId: 'u1', inGameName: 'A', mainClass: 'Tố Vấn', online: 'tối', status: 'pending' }];
+    const ok = reviewer('gianhap:approve:w2', { targetMember: { has: [] } });
+    ok.client.channels.fetch = async () => { throw new Error('thiếu quyền'); };
+    await handleJoinInteraction(ok);
+    assert.strictEqual(store[0].status, 'approved');
+    assert.deepStrictEqual(ok.added, [MEMBER_ROLE_ID]);
 });

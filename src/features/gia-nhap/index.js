@@ -20,6 +20,8 @@ const REVIEWER_ROLE_IDS = [
     '1438966724082012290', // Đường/ Phó Đường Chủ
     '1438967478200963237', // Trí Giả Cơ
 ];
+const WELCOME_CHANNEL_ID = '1438949109343191144';    // ┃chung: chào mừng người vừa được duyệt
+const ATTENDANCE_CHANNEL_ID = '1515709357856264212'; // ┃điểm-danh-bang-chiến
 const EPHEMERAL = 64;
 
 /** Tiêu chí gia nhập (hiện trên bảng nộp đơn). Mục 3, 4 áp dụng cho cả Du học sinh. */
@@ -152,6 +154,30 @@ async function handleForm(interaction) {
     await interaction.editReply('✅ Đã gửi đơn! Ban quản trị sẽ xét duyệt và báo kết quả qua tin nhắn riêng. Đạo hữu nhớ mở DM nhé.');
 }
 
+/** Tin chào mừng gia nhập, theo form tin chào của Sapphire ở kênh chào-mừng (có avatar người mới làm ảnh thẻ). */
+function buildWelcome(member, app) {
+    const card = buildCard({
+        accent: GOLD,
+        logo: member.user?.displayAvatarURL?.({ size: 256, extension: 'png' }) || null,
+        title: '🎉 CHÀO MỪNG GIA NHẬP',
+        subtitle: 'Thiên Thư Môn',
+        sections: [
+            `Chào mừng <@${app.userId}> chính thức gia nhập **Thiên Thư Môn** – nơi chữ nghĩa hóa thành võ đạo, tâm sáng dẫn đường giang hồ. Từ nay, chúng ta chung chí hướng, đồng hành luyện đạo.`,
+            `• Đổi biệt danh thành tên Ingame (**${clip(app.inGameName, 40)}**) để mọi người dễ nhận biết bạn hơn!\n• Nhớ điểm danh bang chiến ở <#${ATTENDANCE_CHANNEL_ID}> và vào voice nghe call nhá.`,
+        ],
+    });
+    return { ...card, allowedMentions: { users: [app.userId] } }; // chỉ tag người mới
+}
+
+async function sendWelcome(client, member, app) {
+    try {
+        const channel = await client.channels.fetch(WELCOME_CHANNEL_ID);
+        await channel.send(buildWelcome(member, app));
+    } catch (err) {
+        console.warn('[GiaNhap] Không gửi được tin chào mừng:', err.message);
+    }
+}
+
 async function dm(user, content) {
     await user.send({ content, allowedMentions: NO_MENTIONS }).catch(() => {});
 }
@@ -189,6 +215,7 @@ async function handleApprove(interaction, id) {
         return interaction.reply({ content: '⚠️ Bot không gán được role Bang Chúng (kiểm tra quyền và thứ tự role của bot). Đơn vẫn đang chờ.', flags: EPHEMERAL });
     }
     await dm(member.user, '🎉 Đơn gia nhập **Thiên Thư Môn** của đạo hữu đã được **duyệt**! Chào mừng đạo hữu, giờ đạo hữu đã thấy toàn bộ server.');
+    await sendWelcome(interaction.client, member, app);
     await refreshCard(interaction, app);
 }
 
@@ -216,5 +243,5 @@ async function handleJoinInteraction(interaction) {
 module.exports = {
     commands: [panelCommand],
     interactions: { gianhap: handleJoinInteraction },
-    _internals: { CRITERIA, handleJoinInteraction, buildReviewCard, buildPanel, isReviewer, REVIEW_CHANNEL_ID, MEMBER_ROLE_ID, REVIEWER_ROLE_IDS },
+    _internals: { CRITERIA, WELCOME_CHANNEL_ID, buildWelcome, handleJoinInteraction, buildReviewCard, buildPanel, isReviewer, REVIEW_CHANNEL_ID, MEMBER_ROLE_ID, REVIEWER_ROLE_IDS },
 };
