@@ -1,5 +1,5 @@
 # 🛡️ HƯỚNG DẪN BAN QUẢN TRỊ THIÊN THƯ MÔN
-*Dành cho **Đương Gia** và **Đường / Phó Đường Chủ**. Đọc kèm bản hướng dẫn thành viên (các lệnh chung ai cũng dùng được).*
+*Dành cho **Đương Gia** và **Đường / Phó Đường Chủ**. Các lệnh chung ai cũng dùng được xem trong hướng dẫn Bang Chúng và hướng dẫn Du học sinh.*
 
 ---
 
