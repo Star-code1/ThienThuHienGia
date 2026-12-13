@@ -124,14 +124,14 @@ function parseRetryAfterMs(res) {
  * POST JSON với retry ngắn: chỉ retry 1 lần cho lỗi mạng (ECONNRESET, DNS...).
  * 429 / 5xx / timeout KHÔNG retry tại chỗ -> để pool cooldown và chuyển model khác ngay.
  */
-async function postJsonWithRetry({ url, headers, body, extractText, timeoutMs = REQUEST_TIMEOUT_MS, signal = null }) {
+async function postJsonWithRetry({ url, headers, body, extractText, timeoutMs = REQUEST_TIMEOUT_MS, attemptTimeoutMs = REQUEST_TIMEOUT_MS, signal = null }) {
     let lastErr = null;
     const deadline = Date.now() + timeoutMs;
 
     for (let attempt = 0; attempt < 2; attempt++) {
         const remaining = deadline - Date.now();
         if (attempt > 0 && remaining < MIN_ATTEMPT_TIME_MS) break;
-        const attemptTimeout = Math.min(REQUEST_TIMEOUT_MS, remaining);
+        const attemptTimeout = Math.min(attemptTimeoutMs, remaining);
         try {
             const res = await fetchWithTimeout(url, {
                 method: 'POST',
@@ -183,7 +183,7 @@ function buildMessages(systemPrompt, userPrompt, images = []) {
     ];
 }
 
-function callDeepSeek({ key, model, systemPrompt, userPrompt, images, jsonMode, maxTokens, temperature, timeoutMs, signal }) {
+function callDeepSeek({ key, model, systemPrompt, userPrompt, images, jsonMode, maxTokens, temperature, timeoutMs, requestTimeoutMs, signal }) {
     // DeepSeek yêu cầu prompt có chữ "json" khi dùng response_format json_object
     const system = jsonMode && !/json/i.test(`${systemPrompt} ${userPrompt}`)
         ? `${systemPrompt}
@@ -192,6 +192,7 @@ Trả lời bằng đúng một đối tượng JSON.`.trim()
     return postJsonWithRetry({
         url: 'https://api.deepseek.com/chat/completions',
         timeoutMs,
+        ...(requestTimeoutMs ? { attemptTimeoutMs: requestTimeoutMs } : {}),
         signal,
         headers: { 'Authorization': `Bearer ${key}` },
         body: {
@@ -332,9 +333,10 @@ function handleTargetError(target, provider, err) {
  */
 function callMultiProviderAI({
     systemPrompt = '', userPrompt, images = [], jsonMode = false, maxTokens = 250, temperature = 0.3,
-    deadlineMs = DEFAULT_CALL_DEADLINE_MS, hedgeDelayMs = HEDGE_DELAY_MS
+    deadlineMs = DEFAULT_CALL_DEADLINE_MS, hedgeDelayMs = HEDGE_DELAY_MS, requestTimeoutMs = null
 }) {
-    const baseOpts = { systemPrompt, userPrompt, images, jsonMode, maxTokens, temperature };
+    // requestTimeoutMs: nâng mức chờ mỗi request (mặc định 15s) cho bài dài như Chiến Báo
+    const baseOpts = { systemPrompt, userPrompt, images, jsonMode, maxTokens, temperature, requestTimeoutMs };
     const errorLog = [];
     const skippedProviders = new Set();
     const startedAt = Date.now();
