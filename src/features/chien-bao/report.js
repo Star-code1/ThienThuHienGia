@@ -43,6 +43,24 @@ function parseReport(raw) {
     return { title, body, hasTitle: true };
 }
 
+/** Ép tiêu đề về dạng "🔥 [CHIẾN BÁO <ngày>] ..." (model hay bỏ dấu ngoặc vuông). */
+function normalizeTitle(title, date = '') {
+    const label = String(date || '').trim() || 'BANG CHIẾN';
+    let rest = String(title).replace(/^🔥\s*/, '');
+    const head = rest.match(/^(\[?)\s*CHIẾN BÁO\b/i);
+    if (!head) return title;
+    rest = rest.slice(head[0].length).trim();
+    if (head[1]) {
+        rest = rest.slice(rest.indexOf(']') + 1); // bỏ phần ngày (model có thể ghi sai) tới dấu ]
+    } else if (rest.toUpperCase().startsWith(label.toUpperCase())) {
+        rest = rest.slice(label.length);
+    } else if (/^BANG CHIẾN\b/i.test(rest)) {
+        rest = rest.slice('BANG CHIẾN'.length);
+    }
+    rest = rest.replace(/^[\s:\-–]+/, '').trim();
+    return ('🔥 [CHIẾN BÁO ' + label + '] ' + rest).trim();
+}
+
 const clip = (text, max) => (text.length <= max ? text : text.slice(0, max - 1) + '…');
 
 /** Chia thành các tin <= max ký tự: ưu tiên ngắt ở dấu ---, rồi đến ranh giới dòng. */
@@ -72,4 +90,4 @@ function splitChunks(text, max = 1900) {
     return chunks;
 }
 
-module.exports = { cropHalves, toDataUrl, parseReport, splitChunks, stripFence, clip, THREAD_NAME_MAX, DEFAULT_TITLE };
+module.exports = { normalizeTitle, cropHalves, toDataUrl, parseReport, splitChunks, stripFence, clip, THREAD_NAME_MAX, DEFAULT_TITLE };

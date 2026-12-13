@@ -6,7 +6,7 @@ const { SlashCommandBuilder, PermissionFlagsBits, AttachmentBuilder, ChannelType
 const { callMultiProviderAI } = require('../../services/aiProviders');
 const { loadImages } = require('../ai-chat/images');
 const { SYSTEM_PROMPT } = require('./prompt');
-const { cropHalves, toDataUrl, parseReport, splitChunks, clip, THREAD_NAME_MAX } = require('./report');
+const { cropHalves, toDataUrl, parseReport, normalizeTitle, splitChunks, clip, THREAD_NAME_MAX } = require('./report');
 
 const CHIENBAO_CHANNEL_ID = '1443807812085092453';
 const MAX_MATCHES = 2;
@@ -107,7 +107,9 @@ const chienbaoCommand = {
                 return interaction.editReply('⚠️ Sử Quan chưa viết được bài (AI đang bận hoặc lỗi), đạo hữu thử lại sau ít phút nhé.');
             }
 
-            const { title, body } = parseReport(raw);
+            const parsed = parseReport(raw);
+            const title = normalizeTitle(parsed.title, date);
+            const body = parsed.body;
             // Đính kèm ảnh gốc theo đúng thứ tự gửi vào (ảnh quá giới hạn tải lên của Discord thì bỏ qua)
             const files = originals.filter((img) => img.show).map((img) => new AttachmentBuilder(img.buffer, { name: img.fileName }));
 

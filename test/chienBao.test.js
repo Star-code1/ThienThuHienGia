@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { ChannelType } = require('discord.js');
-const { parseReport, splitChunks, cropHalves } = require('../src/features/chien-bao/report');
+const { normalizeTitle, parseReport, splitChunks, cropHalves } = require('../src/features/chien-bao/report');
 const { _internals } = require('../src/features/chien-bao');
 
 test('parseReport: dòng # đầu tiên là tiêu đề, nội dung bắt đầu từ câu dẫn dắt', () => {
@@ -76,4 +76,12 @@ test('postReport: kênh chữ -> tin đầu có tiêu đề + ảnh', async () =
     assert.strictEqual(url, 'https://msg');
     assert.ok(sent[0].content.startsWith('# Tiêu đề'));
     assert.deepStrictEqual(sent[0].files, ['f1']);
+});
+
+test('normalizeTitle: luôn ra dạng 🔥 [CHIẾN BÁO ngày] ...', () => {
+    assert.strictEqual(normalizeTitle('🔥 CHIẾN BÁO 21/11 THIÊN THƯ MÔN vs THIÊN TUYẾT: X 🔥', '21/11'), '🔥 [CHIẾN BÁO 21/11] THIÊN THƯ MÔN vs THIÊN TUYẾT: X 🔥');
+    assert.strictEqual(normalizeTitle('🔥 [CHIẾN BÁO 21/11] THIÊN THƯ MÔN vs A: X 🔥', '21/11'), '🔥 [CHIẾN BÁO 21/11] THIÊN THƯ MÔN vs A: X 🔥');
+    assert.strictEqual(normalizeTitle('CHIẾN BÁO BANG CHIẾN THIÊN THƯ MÔN vs A', ''), '🔥 [CHIẾN BÁO BANG CHIẾN] THIÊN THƯ MÔN vs A');
+    assert.strictEqual(normalizeTitle('[CHIẾN BÁO 5/12] THIÊN THƯ MÔN', '19/12'), '🔥 [CHIẾN BÁO 19/12] THIÊN THƯ MÔN');
+    assert.strictEqual(normalizeTitle('Tiêu đề lạ', '21/11'), 'Tiêu đề lạ');
 });
