@@ -5,7 +5,7 @@
  *   node scripts/setup-onboarding.js --enable   # lưu và BẬT Onboarding
  *   node scripts/setup-onboarding.js --disable  # tắt Onboarding (giữ nguyên câu hỏi)
  * Câu 1: gia nhập hay Du học sinh (Du học sinh tự nhận role; gia nhập thì nộp đơn để duyệt tay).
- * Câu 2: chọn phái (gán role phái). Bang Chúng KHÔNG gán ở đây, chỉ gán khi ban quản trị duyệt đơn.
+ * Câu 2: chọn phái, được chọn nhiều (gán role phái). Bang Chúng KHÔNG gán ở đây, chỉ gán khi ban quản trị duyệt đơn.
  */
 require('dotenv').config();
 const { CLASSES } = require('../src/features/attendance/constants');
@@ -50,7 +50,7 @@ function buildOnboarding(roles, enabled) {
                 ],
             },
             {
-                id: fakeId(4), type: 0, title: 'Chọn phái của bạn', single_select: true, required: true, in_onboarding: true,
+                id: fakeId(4), type: 0, title: 'Chọn phái của bạn (chọn được nhiều phái)', single_select: false, required: true, in_onboarding: true,
                 options: CLASSES.map((c, i) => ({
                     id: fakeId(10 + i), title: c.label, description: '', emoji_id: c.emojiComponent.id, emoji_name: c.emojiComponent.name, emoji_animated: false,
                     role_ids: [roleId(c.label)], channel_ids: [],
