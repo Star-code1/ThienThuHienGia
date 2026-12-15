@@ -27,9 +27,8 @@ const textOf = (payload) => JSON.stringify(payload.components?.[0]?.toJSON?.() ?
 
 test('lệnh /taoticket và /xemticket đăng ký đúng tuỳ chọn', () => {
     const t = taoticket.data.toJSON();
-    assert.deepStrictEqual(t.options.map((o) => [o.name, !!o.required]), [['phai', true], ['huong', true], ['huong2', false], ['huong3', false], ['ghichu', false]]);
+    assert.deepStrictEqual(t.options.map((o) => [o.name, !!o.required]), [['phai', true], ['ghichu', false]]);
     assert.strictEqual(t.options[0].choices.length, 8, '8 phái');
-    assert.deepStrictEqual(t.options[1].choices.map((c) => c.value), ['PVE', 'PVP', 'PUSH TRỤ']);
     assert.deepStrictEqual(xemticket.data.toJSON().options.map((o) => o.name), ['trangthai', 'nguoinhan', 'phai', 'huong']);
     assert.strictEqual(typeof feature.interactions.accticket, 'function');
 });
@@ -135,37 +134,66 @@ test('danh sách dài: chỉ hiện 20 ticket mỗi nhóm kèm số còn lại',
     assert.ok(listLine(many[0]).includes('#1'));
 });
 
-test('/taoticket: đăng thẻ vào kênh ticket (không phải kênh hiện tại), lưu messageId, trả link', async () => {
+async function runCreateFlow({ values, user = { id: 'u1' }, extra } = {}) {
     store = [];
-    const sent = []; const replies = []; const fetched = [];
-    const interaction = {
-        guildId: 'g', channelId: 'kenh-dang-go', user: { id: 'u1' }, member: { displayName: 'An' },
-        options: opts({ phai: 'longNgam', huong: 'PVP', ghichu: 'acc mới' }),
-        channel: { id: 'kenh-dang-go', send: async () => assert.fail('không được đăng vào kênh hiện tại') },
-        client: { channels: { fetch: async (id) => { fetched.push(id); return { id, send: async (p) => { sent.push(p); return { id: 'msg1', channelId: id }; } }; } } },
-        deferReply: async () => {}, editReply: async (m) => replies.push(m),
-    };
-    await taoticket.execute(interaction);
-    assert.strictEqual(store[0].messageId, 'msg1');
-    assert.strictEqual(store[0].creatorName, 'An');
-    assert.ok(textOf(sent[0]).includes('Long Ngâm'));
-    assert.deepStrictEqual(fetched, ['1489583790178172979']);
-    assert.ok(replies[0].includes('discord.com/channels/g/1489583790178172979/msg1'));
+    const sent = []; const fetched = []; const calls = [];
+    const client = { channels: { fetch: async (id) => { fetched.push(id); return { id, send: async (p) => { sent.push(p); return { id: 'msg1', channelId: id }; } }; } } };
+    const first = [];
+    await taoticket.execute({
+        guildId: 'g', channelId: 'kenh-dang-go', user, member: { displayName: 'An' }, client,
+        options: opts({ phai: 'longNgam', ghichu: 'acc mới' }),
+        channel: { send: async () => assert.fail('không được đăng vào kênh hiện tại') },
+        reply: async (p) => first.push(p),
+    });
+    assert.strictEqual(first[0].flags & 64, 64, 'bảng chọn chỉ người gọi thấy');
+    const menu = first[0].components[0].components[0].toJSON();
+    const btn = first[0].components[1].components[0].toJSON();
+    const id = menu.custom_id.split(':')[2];
+    const ix = (customId, who = user, v) => ({
+        customId, user: who, values: v, client,
+        update: async (p) => calls.push(['update', p]), reply: async (p) => calls.push(['reply', p]),
+        editReply: async (p) => calls.push(['edit', p]),
+    });
+    return { first, menu, btn, id, ix, sent, fetched, calls };
+}
+
+test('/taoticket: hiện menu chọn nhiều hướng, nút Gửi bị khóa tới khi chọn', async () => {
+    const { menu, btn } = await runCreateFlow();
+    assert.strictEqual(menu.min_values, 1);
+    assert.strictEqual(menu.max_values, 3);
+    assert.deepStrictEqual(menu.options.map((o) => o.value), ['PVE', 'PVP', 'PUSH TRỤ']);
+    assert.strictEqual(btn.disabled, true);
 });
 
-test('/taoticket: chọn nhiều hướng, bỏ trùng, thẻ hiện đủ các hướng', async () => {
-    store = [];
-    const sent = [];
-    const interaction = {
-        guildId: 'g', user: { id: 'u1' }, member: { displayName: 'An' },
-        options: opts({ phai: 'longNgam', huong: 'PVE', huong2: 'PVP', huong3: 'PVE' }),
-        client: { channels: { fetch: async (id) => ({ id, send: async (p) => { sent.push(p); return { id: 'm', channelId: id }; } }) } },
-        deferReply: async () => {}, editReply: async () => {},
-    };
-    await taoticket.execute(interaction);
+test('/taoticket: chọn nhiều hướng rồi Gửi → đăng vào kênh ticket, lưu messageId, trả link', async () => {
+    const f = await runCreateFlow();
+    await handleTicketButton(f.ix(`accticket:pick:${f.id}`, undefined, ['PVP', 'PVE']));
+    const panel = f.calls[0][1];
+    assert.strictEqual(panel.components[1].components[0].toJSON().disabled, false, 'chọn xong thì mở nút Gửi');
+    assert.ok(panel.content.includes('PVE + PVP'));
+
+    await handleTicketButton(f.ix(`accticket:send:${f.id}`));
     assert.deepStrictEqual(store[0].huongs, ['PVE', 'PVP']);
     assert.strictEqual(store[0].loai, 'PVE');
-    assert.ok(textOf(sent[0]).includes('PVE + PVP'));
+    assert.strictEqual(store[0].messageId, 'msg1');
+    assert.strictEqual(store[0].creatorName, 'An');
+    assert.ok(textOf(f.sent[0]).includes('Long Ngâm') && textOf(f.sent[0]).includes('PVE + PVP'));
+    assert.deepStrictEqual(f.fetched, ['1489583790178172979']);
+    assert.ok(f.calls.at(-1)[1].content.includes('discord.com/channels/g/1489583790178172979/msg1'));
+
+    await handleTicketButton(f.ix(`accticket:send:${f.id}`));
+    assert.strictEqual(store.length, 1, 'bấm Gửi lần hai không tạo thêm ticket');
+});
+
+test('/taoticket: người khác không dùng được bảng chọn; phiên hết hạn thì báo gõ lại', async () => {
+    const f = await runCreateFlow();
+    await handleTicketButton(f.ix(`accticket:send:${f.id}`, { id: 'khac' }));
+    assert.strictEqual(f.calls[0][0], 'reply');
+    assert.strictEqual(store.length, 0);
+
+    feature._internals.drafts.get(f.id).expires = 0;
+    await handleTicketButton(f.ix(`accticket:pick:${f.id}`, undefined, ['PVE']));
+    assert.ok(f.calls[1][1].content.includes('hết hạn'));
 });
 
 test('ticket cũ chỉ có loai vẫn hiện đúng hướng', () => {
