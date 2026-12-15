@@ -196,6 +196,43 @@ test('/taoticket: người khác không dùng được bảng chọn; phiên h�
     assert.ok(f.calls[1][1].content.includes('hết hạn'));
 });
 
+test('/xemticket: menu nhận khám — nhận được ticket chưa ai nhận, cập nhật thẻ gốc, người sau bị báo', async () => {
+    store = [];
+    const a = await createTicket({ guildId: 'g', creatorId: 'c1', phai: 'huyenCo', loai: 'PVE', huongs: ['PVE', 'PVP'] });
+    await Ticket.updateOne({ _id: a._id }, { $set: { channelId: 'ch', messageId: 'm1' } });
+    const out = []; await xemticket.execute({ guildId: 'g', client: {}, options: opts({}), reply: async (p) => out.push(p) });
+    const menu = JSON.stringify(out[0].components[0].toJSON());
+    assert.ok(menu.includes('accticket:take:list') && menu.includes('PVE + PVP'));
+
+    const edits = []; const calls = [];
+    const ix = (uid) => ({
+        customId: 'accticket:take:list', values: [String(a._id)], user: { id: uid }, member: { displayName: uid },
+        client: { channels: { fetch: async () => ({ messages: { fetch: async () => ({ edit: async (p) => edits.push(p) }) } }) } },
+        reply: async (p) => calls.push(p),
+    });
+    await handleTicketButton(ix('khamA'));
+    assert.strictEqual(store[0].status, 'claimed');
+    assert.strictEqual(store[0].claimerId, 'khamA');
+    assert.ok(textOf(edits[0]).includes('<@khamA>'), 'thẻ gốc được cập nhật');
+    assert.ok(calls[0].content.includes('#1'));
+
+    await handleTicketButton(ix('khamB'));
+    assert.strictEqual(store[0].claimerId, 'khamA', 'người sau không giành được');
+    assert.ok(calls[1].content.includes('đã có người nhận'));
+});
+
+test('/xemticket: có mục riêng "bạn đang nhận" và "bạn đã gửi" cho người xem', () => {
+    const ts = [
+        { _id: 'a', number: 1, guildId: 'g', creatorId: 'me', phai: 'huyenCo', loai: 'PVE', status: 'open' },
+        { _id: 'b', number: 2, guildId: 'g', creatorId: 'x', phai: 'huyenCo', loai: 'PVP', status: 'claimed', claimerId: 'me' },
+        { _id: 'c', number: 3, guildId: 'g', creatorId: 'x', phai: 'huyenCo', loai: 'PVP', status: 'open' },
+    ];
+    const s = textOf(buildListCard(ts, { viewerId: 'me' }));
+    assert.ok(s.includes('BẠN ĐANG NHẬN KHÁM (1)') && s.includes('BẠN ĐÃ GỬI (1)'));
+    assert.ok(!textOf(buildListCard(ts, { viewerId: 'nguoila' })).includes('BẠN ĐANG'));
+    assert.ok(!textOf(buildListCard(ts)).includes('BẠN ĐÃ GỬI'));
+});
+
 test('ticket cũ chỉ có loai vẫn hiện đúng hướng', () => {
     const t = { _id: 'x', number: 1, guildId: 'g', creatorId: 'u', phai: 'huyenCo', loai: 'PVP', status: 'open' };
     assert.ok(textOf(buildTicketCard(t)).includes('PVP'));

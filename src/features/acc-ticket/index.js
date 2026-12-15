@@ -159,17 +159,39 @@ const xemticketCommand = {
             ...(wantsDone ? await find(['done'], -1) : []),
         ];
         const parts = [VIEWS[viewKey].label, claimer && `người nhận: ${claimer.username}`, phai && phaiOf(phai).replace(/<:\w+:\d+>\s*/, ''), huong].filter(Boolean);
-        const card = buildListCard(tickets, { filterText: parts.join(' · '), logo: logoUrl(interaction.client) });
+        const card = buildListCard(tickets, { filterText: parts.join(' · '), logo: logoUrl(interaction.client), viewerId: interaction.user?.id });
         await interaction.reply({ ...card, flags: card.flags | EPHEMERAL });
     },
 };
 
 const canManage = (interaction) => isStaff(interaction); // ban quản trị: Đương Gia, Đường/Phó Đường Chủ, Trí Giả Cơ
 
+/** Nhận khám từ menu trong /xemticket: nhận ticket đã chọn rồi cập nhật thẻ gốc trong kênh ticket. */
+async function handleTake(interaction) {
+    const reply = (content) => interaction.reply({ content, flags: EPHEMERAL });
+    const id = interaction.values?.[0];
+    const updated = await Ticket.findOneAndUpdate(
+        { _id: id, status: 'open' },
+        { $set: { status: 'claimed', claimerId: interaction.user.id, claimerName: getDisplayName(interaction), claimedAt: new Date() } },
+        { new: true },
+    ).lean().catch(() => null);
+    if (!updated) return reply('⚠️ Ticket này đã có người nhận hoặc không còn nữa. Gõ lại `/xemticket` để xem danh sách mới.');
+
+    try {
+        const channel = await interaction.client.channels.fetch(updated.channelId);
+        const message = await channel.messages.fetch(updated.messageId);
+        await message.edit(buildTicketCard(updated, { logo: logoUrl(interaction.client) }));
+    } catch (err) {
+        console.error('⚠️ [Ticket] Không cập nhật được thẻ ticket gốc:', err.message);
+    }
+    return reply(`🔧 Bạn đã nhận khám ticket **#${updated.number}**${ticketUrl(updated) ? `: ${ticketUrl(updated)}` : ''}`);
+}
+
 /** customId: accticket:<claim|release|done|cancel>:<ticketId> */
 async function handleTicketButton(interaction) {
     const [, action, id] = interaction.customId.split(':');
     if (action === 'pick' || action === 'send') return handleDraft(interaction, action, id);
+    if (action === 'take') return handleTake(interaction);
     const reply = (content) => interaction.reply({ content, flags: EPHEMERAL });
     const ticket = await Ticket.findById(id).lean().catch(() => null);
     if (!ticket) return reply('⚠️ Không tìm thấy ticket này.');
