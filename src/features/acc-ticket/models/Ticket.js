@@ -7,7 +7,8 @@ const ticketSchema = new mongoose.Schema({
   creatorId: { type: String, required: true },
   creatorName: { type: String, default: '' },
   phai: { type: String, required: true },
-  loai: { type: String, enum: ['PVE', 'PVP', 'PUSH TRỤ'], required: true },
+  loai: { type: String, enum: ['PVE', 'PVP', 'PUSH TRỤ'], required: true }, // hướng đầu tiên (giữ cho ticket cũ)
+  huongs: { type: [String], default: [] }, // tất cả hướng được chọn; rỗng = ticket cũ chỉ có `loai`
   ghichu: { type: String, default: '' },
   status: { type: String, enum: ['open', 'claimed', 'done', 'cancelled'], default: 'open' },
   claimerId: { type: String, default: null },

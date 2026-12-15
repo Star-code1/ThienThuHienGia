@@ -15,6 +15,7 @@ const TICKET_CHANNEL_ID = '1489583790178172979';
 const EPHEMERAL = 64;
 const LIST_LIMIT = 200;
 const VIEWS = {
+    tatca: { label: 'Tất cả', statuses: ['open', 'claimed', 'done'] },
     mo: { label: 'Đang mở', statuses: ['open', 'claimed'] },
     chuanhan: { label: 'Chưa có người nhận', statuses: ['open'] },
     danhan: { label: 'Đã có người nhận (đang khám)', statuses: ['claimed'] },
@@ -43,6 +44,8 @@ const taoticketCommand = {
         .setDescription('🩺 Gửi ticket nhờ khám acc')
         .addStringOption((o) => o.setName('phai').setDescription('Phái của acc').setRequired(true).addChoices(...phaiChoices))
         .addStringOption((o) => o.setName('huong').setDescription('Khám theo hướng nào').setRequired(true).addChoices(...kindChoices))
+        .addStringOption((o) => o.setName('huong2').setDescription('Hướng thứ 2 nếu muốn khám nhiều hướng (không bắt buộc)').setRequired(false).addChoices(...kindChoices))
+        .addStringOption((o) => o.setName('huong3').setDescription('Hướng thứ 3 (không bắt buộc)').setRequired(false).addChoices(...kindChoices))
         .addStringOption((o) => o.setName('ghichu').setDescription('Ghi chú, ví dụ: không động tới tài nguyên nào (không bắt buộc)').setRequired(false).setMaxLength(500)),
 
     async execute(interaction) {
@@ -53,12 +56,14 @@ const taoticketCommand = {
         const channel = await interaction.client.channels.fetch(TICKET_CHANNEL_ID).catch(() => null);
         if (!channel?.send) return interaction.editReply('⚠️ Không tìm thấy kênh ticket (bot chưa vào kênh hoặc thiếu quyền xem).');
 
+        const huongs = [...new Set(['huong', 'huong2', 'huong3'].map((n) => interaction.options.getString(n)).filter(Boolean))];
         const ticket = await createTicket({
             guildId: interaction.guildId,
             creatorId: interaction.user.id,
             creatorName: getDisplayName(interaction),
             phai: interaction.options.getString('phai'),
-            loai: interaction.options.getString('huong'),
+            loai: huongs[0],
+            huongs,
             ghichu: (interaction.options.getString('ghichu') || '').trim(),
         });
 
@@ -80,7 +85,7 @@ const xemticketCommand = {
     data: new SlashCommandBuilder()
         .setName('xemticket')
         .setDescription('📋 Xem danh sách ticket khám acc: ai nhận, ticket nào chưa có người nhận')
-        .addStringOption((o) => o.setName('trangthai').setDescription('Lọc theo trạng thái (mặc định: đang mở)').setRequired(false)
+        .addStringOption((o) => o.setName('trangthai').setDescription('Lọc theo trạng thái (mặc định: tất cả)').setRequired(false)
             .addChoices(...Object.entries(VIEWS).map(([value, v]) => ({ name: v.label, value }))))
         .addUserOption((o) => o.setName('nguoinhan').setDescription('Chỉ xem ticket do người này nhận khám').setRequired(false))
         .addStringOption((o) => o.setName('phai').setDescription('Chỉ xem một phái').setRequired(false).addChoices(...phaiChoices))
@@ -88,7 +93,7 @@ const xemticketCommand = {
 
     async execute(interaction) {
         if (!interaction.guildId) return interaction.reply({ content: 'Lệnh này chỉ dùng trong server.', flags: EPHEMERAL });
-        const viewKey = interaction.options.getString('trangthai') || 'mo';
+        const viewKey = interaction.options.getString('trangthai') || 'tatca';
         const claimer = interaction.options.getUser('nguoinhan');
         const phai = interaction.options.getString('phai');
         const huong = interaction.options.getString('huong');
@@ -96,10 +101,16 @@ const xemticketCommand = {
         const query = { guildId: interaction.guildId, status: { $in: VIEWS[viewKey].statuses } };
         if (claimer) query.claimerId = claimer.id;
         if (phai) query.phai = phai;
-        if (huong) query.loai = huong;
+        if (huong) query.$or = [{ huongs: huong }, { loai: huong }]; // ticket cũ chỉ có `loai`
 
-        const desc = viewKey === 'xong' ? -1 : 1;
-        const tickets = await Ticket.find(query).sort({ number: desc }).limit(LIST_LIMIT).lean();
+        // Đang mở: cũ nhất lên trước; đã xong: mới nhất lên trước
+        const wantsDone = VIEWS[viewKey].statuses.includes('done');
+        const openStatuses = VIEWS[viewKey].statuses.filter((x) => x !== 'done');
+        const find = (statuses, sort) => Ticket.find({ ...query, status: { $in: statuses } }).sort({ number: sort }).limit(LIST_LIMIT).lean();
+        const tickets = [
+            ...(openStatuses.length ? await find(openStatuses, 1) : []),
+            ...(wantsDone ? await find(['done'], -1) : []),
+        ];
         const parts = [VIEWS[viewKey].label, claimer && `người nhận: ${claimer.username}`, phai && phaiOf(phai).replace(/<:\w+:\d+>\s*/, ''), huong].filter(Boolean);
         const card = buildListCard(tickets, { filterText: parts.join(' · '), logo: logoUrl(interaction.client) });
         await interaction.reply({ ...card, flags: card.flags | EPHEMERAL });

@@ -27,7 +27,7 @@ const textOf = (payload) => JSON.stringify(payload.components?.[0]?.toJSON?.() ?
 
 test('lệnh /taoticket và /xemticket đăng ký đúng tuỳ chọn', () => {
     const t = taoticket.data.toJSON();
-    assert.deepStrictEqual(t.options.map((o) => [o.name, !!o.required]), [['phai', true], ['huong', true], ['ghichu', false]]);
+    assert.deepStrictEqual(t.options.map((o) => [o.name, !!o.required]), [['phai', true], ['huong', true], ['huong2', false], ['huong3', false], ['ghichu', false]]);
     assert.strictEqual(t.options[0].choices.length, 8, '8 phái');
     assert.deepStrictEqual(t.options[1].choices.map((c) => c.value), ['PVE', 'PVP', 'PUSH TRỤ']);
     assert.deepStrictEqual(xemticket.data.toJSON().options.map((o) => o.name), ['trangthai', 'nguoinhan', 'phai', 'huong']);
@@ -121,6 +121,11 @@ test('/xemticket: chia nhóm chưa nhận / đang khám, lọc theo người nh�
     assert.ok(byClaimer.includes('<@khamA>') && !byClaimer.includes('<@c3>'));
     const empty = textOf(await run({ trangthai: 'xong' }));
     assert.ok(empty.includes('Không có ticket nào'));
+
+    await handleTicketButton(interactionFor(`accticket:done:${b._id}`, 'khamA'));
+    const withDone = textOf(await run({}));
+    assert.ok(withDone.includes('ĐÃ KHÁM XONG (1)'), 'mặc định hiện cả ticket đã xong');
+    assert.ok(withDone.includes('CHƯA CÓ NGƯỜI NHẬN KHÁM (2)'));
 });
 
 test('danh sách dài: chỉ hiện 20 ticket mỗi nhóm kèm số còn lại', () => {
@@ -146,4 +151,24 @@ test('/taoticket: đăng thẻ vào kênh ticket (không phải kênh hiện t�
     assert.ok(textOf(sent[0]).includes('Long Ngâm'));
     assert.deepStrictEqual(fetched, ['1489583790178172979']);
     assert.ok(replies[0].includes('discord.com/channels/g/1489583790178172979/msg1'));
+});
+
+test('/taoticket: chọn nhiều hướng, bỏ trùng, thẻ hiện đủ các hướng', async () => {
+    store = [];
+    const sent = [];
+    const interaction = {
+        guildId: 'g', user: { id: 'u1' }, member: { displayName: 'An' },
+        options: opts({ phai: 'longNgam', huong: 'PVE', huong2: 'PVP', huong3: 'PVE' }),
+        client: { channels: { fetch: async (id) => ({ id, send: async (p) => { sent.push(p); return { id: 'm', channelId: id }; } }) } },
+        deferReply: async () => {}, editReply: async () => {},
+    };
+    await taoticket.execute(interaction);
+    assert.deepStrictEqual(store[0].huongs, ['PVE', 'PVP']);
+    assert.strictEqual(store[0].loai, 'PVE');
+    assert.ok(textOf(sent[0]).includes('PVE + PVP'));
+});
+
+test('ticket cũ chỉ có loai vẫn hiện đúng hướng', () => {
+    const t = { _id: 'x', number: 1, guildId: 'g', creatorId: 'u', phai: 'huyenCo', loai: 'PVP', status: 'open' };
+    assert.ok(textOf(buildTicketCard(t)).includes('PVP'));
 });

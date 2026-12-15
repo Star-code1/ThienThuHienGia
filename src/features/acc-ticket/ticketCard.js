@@ -20,6 +20,8 @@ const phaiOf = (value) => {
     const c = CLASSES.find((x) => x.value === value);
     return c ? `${c.emoji} ${c.label}` : String(value);
 };
+/** Các hướng khám của ticket (ticket cũ chỉ có `loai`). */
+const huongsOf = (t) => (t.huongs?.length ? t.huongs : [t.loai]).filter(Boolean);
 const ticketUrl = (t) => (t.channelId && t.messageId ? `https://discord.com/channels/${t.guildId}/${t.channelId}/${t.messageId}` : null);
 
 function buttonsFor(ticket) {
@@ -53,7 +55,7 @@ function buildTicketCard(t, { logo = null } = {}) {
         title: `🩺 TICKET KHÁM ACC #${t.number}`,
         subtitle: `${t.creatorName || 'Thành viên'} gửi`,
         sections: [
-            [`**Phái:** ${phaiOf(t.phai)}`, `**Hướng đi:** ${t.loai}`, `**Ghi chú:** ${t.ghichu ? clip(t.ghichu, 500) : '*(không có)*'}`].join('\n'),
+            [`**Phái:** ${phaiOf(t.phai)}`, `**Hướng đi:** ${huongsOf(t).join(' + ')}`, `**Ghi chú:** ${t.ghichu ? clip(t.ghichu, 500) : '*(không có)*'}`].join('\n'),
             statusLine(t),
         ],
         rows: buttonsFor(t),
@@ -65,7 +67,7 @@ function listLine(t) {
     const head = link ? `[#${t.number}](${link})` : `#${t.number}`;
     const owner = t.status === 'claimed' ? ` → 🔧 <@${t.claimerId}>` : '';
     const note = t.ghichu ? `\n-# ${clip(t.ghichu.replace(/\s+/g, ' '), 60)}` : '';
-    return `• ${head} · ${phaiOf(t.phai)} · **${t.loai}** · <@${t.creatorId}>${owner}${note}`;
+    return `• ${head} · ${phaiOf(t.phai)} · **${huongsOf(t).join(' + ')}** · <@${t.creatorId}>${owner}${note}`;
 }
 
 /** Danh sách ticket chia nhóm: chưa có người nhận / đang khám / đã xong. */
@@ -88,4 +90,4 @@ function buildListCard(tickets, { filterText = '', logo = null } = {}) {
     });
 }
 
-module.exports = { KINDS, STATUS, phaiOf, ticketUrl, buttonsFor, buildTicketCard, buildListCard, listLine };
+module.exports = { KINDS, huongsOf, STATUS, phaiOf, ticketUrl, buttonsFor, buildTicketCard, buildListCard, listLine };
