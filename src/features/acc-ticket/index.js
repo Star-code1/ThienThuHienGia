@@ -228,7 +228,27 @@ async function handleTicketButton(interaction) {
         await interaction.update(buildTicketCard(fresh, { logo: logoUrl(interaction.client) }));
         return interaction.followUp({ content: '⚠️ Ticket vừa được cập nhật bởi người khác, thẻ đã được làm mới.', flags: EPHEMERAL });
     }
-    await interaction.update(buildTicketCard(updated, { logo: logoUrl(interaction.client) }));
+    const card = buildTicketCard(updated, { logo: logoUrl(interaction.client) });
+    if (action === 'claim' && interaction.channel?.send) return bumpTicket(interaction, updated, card);
+    await interaction.update(card);
+}
+
+/**
+ * Vừa có người nhận khám: đăng lại thẻ ở cuối kênh (mới nhất) để mọi người thấy,
+ * xóa thẻ cũ và lưu messageId mới. Gửi lỗi thì sửa tại chỗ như bình thường.
+ */
+async function bumpTicket(interaction, ticket, card) {
+    await interaction.deferUpdate();
+    let message;
+    try {
+        message = await interaction.channel.send(card);
+    } catch (err) {
+        console.error('❌ [Ticket] Không đăng lại được thẻ ticket:', err);
+        return interaction.editReply(card);
+    }
+    const channelId = message.channelId ?? interaction.channel.id;
+    await Ticket.updateOne({ _id: ticket._id }, { $set: { channelId, messageId: message.id } });
+    await interaction.message?.delete().catch(() => interaction.editReply(card).catch(() => {}));
 }
 
 module.exports = {

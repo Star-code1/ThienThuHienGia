@@ -69,6 +69,41 @@ test('nút Nhận khám: người đầu nhận được, người sau bị báo
     assert.strictEqual(second.calls[1][0], 'followUp');
 });
 
+test('Nhận khám: thẻ được đăng lại ở cuối kênh (mới nhất), xóa thẻ cũ, lưu messageId mới', async () => {
+    store = [];
+    const t = await createTicket({ guildId: 'g', creatorId: 'owner', phai: 'toVan', loai: 'PVP' });
+    Object.assign(store[0], { channelId: 'ch', messageId: 'old' });
+    const i = interactionFor(`accticket:claim:${t._id}`, 'u1');
+    const sent = []; let deleted = false;
+    Object.assign(i, {
+        channel: { id: 'ch', send: async (p) => { sent.push(p); return { id: 'new', channelId: 'ch' }; } },
+        message: { delete: async () => { deleted = true; } },
+        deferUpdate: async () => i.calls.push(['deferUpdate']),
+        editReply: async (m) => i.calls.push(['editReply', m]),
+    });
+    await handleTicketButton(i);
+    assert.strictEqual(sent.length, 1);
+    assert.ok(textOf(sent[0]).includes('<@u1>'), 'thẻ mới ghi người nhận');
+    assert.ok(deleted, 'xóa thẻ cũ');
+    assert.strictEqual(store[0].messageId, 'new');
+    assert.deepStrictEqual(i.calls.map((c) => c[0]), ['deferUpdate']);
+
+    // Không gửi được vào kênh: giữ thẻ cũ, sửa tại chỗ
+    store[0] = { ...store[0], status: 'open', claimerId: null, messageId: 'old' };
+    const j = interactionFor(`accticket:claim:${t._id}`, 'u2');
+    let deleted2 = false;
+    Object.assign(j, {
+        channel: { id: 'ch', send: async () => { throw new Error('Missing Permissions'); } },
+        message: { delete: async () => { deleted2 = true; } },
+        deferUpdate: async () => j.calls.push(['deferUpdate']),
+        editReply: async (m) => j.calls.push(['editReply', m]),
+    });
+    await handleTicketButton(j);
+    assert.ok(!deleted2);
+    assert.strictEqual(store[0].messageId, 'old');
+    assert.ok(textOf(j.calls[1][1]).includes('<@u2>'));
+});
+
 test('Bỏ nhận / Khám xong / Hủy: kiểm tra quyền', async () => {
     store = [];
     const t = await createTicket({ guildId: 'g', creatorId: 'owner', phai: 'toVan', loai: 'PVE' });
