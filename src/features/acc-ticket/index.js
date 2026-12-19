@@ -177,10 +177,21 @@ async function handleTake(interaction) {
     ).lean().catch(() => null);
     if (!updated) return reply('⚠️ Ticket này đã có người nhận hoặc không còn nữa. Gõ lại `/xemticket` để xem danh sách mới.');
 
+    // Đăng lại thẻ ở cuối kênh ticket (mới nhất) để mọi người thấy, xóa thẻ cũ; lỗi thì sửa thẻ cũ tại chỗ
+    const card = buildTicketCard(updated, { logo: logoUrl(interaction.client) });
     try {
         const channel = await interaction.client.channels.fetch(updated.channelId);
-        const message = await channel.messages.fetch(updated.messageId);
-        await message.edit(buildTicketCard(updated, { logo: logoUrl(interaction.client) }));
+        const old = await channel.messages.fetch(updated.messageId).catch(() => null);
+        try {
+            const message = await channel.send(card);
+            updated.messageId = message.id;
+            updated.channelId = message.channelId ?? channel.id;
+            await Ticket.updateOne({ _id: updated._id }, { $set: { channelId: updated.channelId, messageId: updated.messageId } });
+            await old?.delete().catch(() => old.edit(card).catch(() => {}));
+        } catch (err) {
+            console.error('⚠️ [Ticket] Không đăng lại được thẻ ticket:', err.message);
+            await old?.edit(card);
+        }
     } catch (err) {
         console.error('⚠️ [Ticket] Không cập nhật được thẻ ticket gốc:', err.message);
     }

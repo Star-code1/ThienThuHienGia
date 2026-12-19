@@ -239,17 +239,23 @@ test('/xemticket: menu nhận khám — nhận được ticket chưa ai nhận, 
     const menu = JSON.stringify(out[0].components[0].toJSON());
     assert.ok(menu.includes('accticket:take:list') && menu.includes('PVE + PVP'));
 
-    const edits = []; const calls = [];
+    const sent = []; const calls = []; let deleted = 0;
     const ix = (uid) => ({
         customId: 'accticket:take:list', values: [String(a._id)], user: { id: uid }, member: { displayName: uid },
-        client: { channels: { fetch: async () => ({ messages: { fetch: async () => ({ edit: async (p) => edits.push(p) }) } }) } },
+        client: { channels: { fetch: async () => ({
+            id: 'ch',
+            send: async (p) => { sent.push(p); return { id: 'm2', channelId: 'ch' }; },
+            messages: { fetch: async () => ({ delete: async () => { deleted++; }, edit: async () => {} }) },
+        }) } },
         reply: async (p) => calls.push(p),
     });
     await handleTicketButton(ix('khamA'));
     assert.strictEqual(store[0].status, 'claimed');
     assert.strictEqual(store[0].claimerId, 'khamA');
-    assert.ok(textOf(edits[0]).includes('<@khamA>'), 'thẻ gốc được cập nhật');
-    assert.ok(calls[0].content.includes('#1'));
+    assert.ok(textOf(sent[0]).includes('<@khamA>'), 'thẻ được đăng lại ở cuối kênh');
+    assert.strictEqual(deleted, 1, 'xóa thẻ cũ');
+    assert.strictEqual(store[0].messageId, 'm2');
+    assert.ok(calls[0].content.includes('#1') && calls[0].content.includes('/ch/m2'), 'link trỏ tới thẻ mới');
 
     await handleTicketButton(ix('khamB'));
     assert.strictEqual(store[0].claimerId, 'khamA', 'người sau không giành được');
