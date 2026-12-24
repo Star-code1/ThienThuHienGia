@@ -5,10 +5,10 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
  * Bấm nút là vào thẳng phòng, không phải tìm.
  */
 const VOICE_CHANNELS = [
-  { key: 'push', label: 'PUSH', emoji: '⚔️', url: 'https://discord.com/channels/1438949107573063683/1551450503592808538' },
-  { key: 'mid', label: 'MID', emoji: '🎯', url: 'https://discord.com/channels/1438949107573063683/1551450574690721832' },
-  { key: 'def-trai', label: 'DEF TRÁI', emoji: '🛡️', url: 'https://discord.com/channels/1438949107573063683/1551450712775335987' },
-  { key: 'def-phai', label: 'DEF PHẢI', emoji: '🛡️', url: 'https://discord.com/channels/1438949107573063683/1551450640041906246' },
+  { key: 'lead', label: 'LEAD', emoji: '🚩', url: 'https://discord.com/channels/1438949107573063683/1551450395568508988' },
+  { key: 'tru', label: 'TRỤ', emoji: '⚔️', url: 'https://discord.com/channels/1438949107573063683/1551450503592808538' },
+  { key: 'trai', label: 'TRÁI', emoji: '🛡️', url: 'https://discord.com/channels/1438949107573063683/1551450640041906246' },
+  { key: 'phai', label: 'PHẢI', emoji: '🛡️', url: 'https://discord.com/channels/1438949107573063683/1551450712775335987' },
 ];
 
 /** Dòng text liệt kê link voice (dùng trong embed / prompt AI) */

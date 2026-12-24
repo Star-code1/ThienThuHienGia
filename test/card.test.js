@@ -44,6 +44,6 @@ test('tin chỉ có chữ cũng thành thẻ', () => {
 });
 
 test('link voice là link kênh mới', () => {
-    assert.deepStrictEqual(VOICE_CHANNELS.map((v) => v.url.split('/').pop()), ['1551450503592808538', '1551450574690721832', '1551450712775335987', '1551450640041906246']);
+    assert.deepStrictEqual(VOICE_CHANNELS.map((v) => v.url.split('/').pop()), ['1551450395568508988', '1551450503592808538', '1551450640041906246', '1551450712775335987']);
     assert.ok(VOICE_CHANNELS.every((v) => v.url.startsWith('https://discord.com/channels/1438949107573063683/')));
 });
