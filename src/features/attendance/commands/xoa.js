@@ -19,7 +19,7 @@ module.exports = {
     }
 
     const msgId = interaction.options.getString('message_id');
-    await Event.findOneAndUpdate({ messageId: msgId }, { active: false });
+    await Event.findOneAndUpdate({ messageId: msgId }, { active: false, closedAt: null });
     await interaction.editReply(`✅ Đã đóng sự kiện \`${msgId}\`.`);
   },
 };

@@ -22,12 +22,12 @@ const cases = {
   }),
 };
 
-test('getEventDateTime', () => {
-  const d = svc.getEventDateTime(event);
-  assert.strictEqual(d.getHours(), 20);
-  assert.strictEqual(d.getMinutes(), 30);
+test('getEventDateTime: luôn là giờ Việt Nam, không phụ thuộc múi giờ máy chủ', () => {
+  const at = (date, time) => svc.getEventDateTime({ date, time }).toISOString();
+  assert.strictEqual(at('2026-12-26T00:00:00Z', '19:30'), '2026-12-26T12:30:00.000Z');
+  assert.strictEqual(at('2026-12-25T17:00:00Z', '20h'), '2026-12-26T13:00:00.000Z'); // 00:00 giờ VN
+  assert.strictEqual(at('2026-12-26T00:00:00Z'), '2026-12-26T13:00:00.000Z'); // không có giờ: 20:00
   assert.strictEqual(svc.getEventDateTime({}), null);
-  assert.strictEqual(svc.getEventDateTime({ date: '2026-11-10T00:00:00' }).getHours(), 20);
 });
 
 test('embed builders khớp snapshot', () => {

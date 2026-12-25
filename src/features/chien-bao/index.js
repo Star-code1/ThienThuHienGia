@@ -8,6 +8,7 @@ const { callMultiProviderAI } = require('../../services/aiProviders');
 const { loadImages } = require('../ai-chat/images');
 const { SYSTEM_PROMPT } = require('./prompt');
 const { ensureVietnamese } = require('./review');
+const { extractResult, saveMatchRecord } = require('./matchRecord');
 const { cropHalves, toDataUrl, parseReport, normalizeTitle, splitChunks, clip, THREAD_NAME_MAX } = require('./report');
 
 const CHIENBAO_CHANNEL_ID = '1443807812085092453';
@@ -111,7 +112,8 @@ const chienbaoCommand = {
             }
 
             // Bước cuối: rà soát để toàn bài là tiếng Việt (không lẫn chữ Trung/Nhật/Hàn)
-            raw = await ensureVietnamese(raw);
+            const outcome = extractResult(raw);
+            raw = await ensureVietnamese(outcome.text);
             const parsed = parseReport(raw);
             const title = normalizeTitle(parsed.title, date);
             const body = parsed.body;
@@ -125,7 +127,24 @@ const chienbaoCommand = {
                 console.error('❌ [ChienBao] Đăng bài lỗi:', err);
                 return interaction.editReply('⚠️ Soạn xong nhưng bot không đăng được vào kênh Chiến Báo (kiểm tra quyền Gửi tin / Tạo bài viết / Đính kèm tệp).');
             }
-            await interaction.editReply(`✅ Chiến Báo đã đăng: ${url}`);
+
+            // Lưu lên web; lỗi ở đây không ảnh hưởng bài đã đăng
+            let saved = true;
+            try {
+                await saveMatchRecord({
+                    title, body, url, date,
+                    result: outcome.result,
+                    author: {
+                        discordId: interaction.user.id,
+                        name: interaction.member?.displayName || interaction.user.username,
+                        avatar: interaction.user.displayAvatarURL?.() || '',
+                    },
+                });
+            } catch (err) {
+                saved = false;
+                console.error('❌ [ChienBao] Không lưu được vào Dữ Liệu Trận Đấu:', err.message);
+            }
+            await interaction.editReply(`✅ Chiến Báo đã đăng: ${url}\n${saved ? '📚 Đã lưu vào trang Dữ Liệu Trận Đấu trên web.' : '⚠️ Chưa lưu được vào trang Dữ Liệu Trận Đấu trên web.'}`);
         } finally {
             running = false;
         }

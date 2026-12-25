@@ -1,5 +1,5 @@
 const { SlashCommandBuilder } = require('discord.js');
-const Event = require('../models/Event');
+const { findEvent } = require('../findEvent');
 const Attendance = require('../models/Attendance');
 const { statusLabel } = require('../../../shared/helpers');
 
@@ -15,8 +15,7 @@ module.exports = {
     await interaction.deferReply({ flags: 64 });
 
     const msgId = interaction.options.getString('message_id');
-    const query = msgId ? { messageId: msgId } : { active: true };
-    const event = await Event.findOne(query).sort({ createdAt: -1 });
+    const event = await findEvent(msgId);
 
     if (!event) {
       await interaction.editReply('❌ Không tìm thấy sự kiện nào.');

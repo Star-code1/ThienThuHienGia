@@ -9,6 +9,9 @@ const eventSchema = new mongoose.Schema({
   createdBy: { type: String, required: true },
   createdAt: { type: Date, default: Date.now },
   active: { type: Boolean, default: true },
+  closedAt: { type: Date, default: null }, // trận đã qua, bot tự đóng (khác với bị /xoa)
+  checkedAt: { type: Date, default: null }, // lần cuối điểm danh thực tế trên web
+  checkedBy: { type: String, default: '' },
   
   // Tracking các mốc thông báo đã gửi
   remindedMilestones: { type: [Number], default: [] }, // e.g. [48, 36, 24, 12]

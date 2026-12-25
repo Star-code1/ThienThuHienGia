@@ -22,6 +22,8 @@ const NOTIFICATION_CONFIG = {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 /**
  * Tính toán thời gian Date đầy đủ từ event.date và event.time
  */
@@ -39,7 +41,9 @@ function getEventDateTime(event) {
     if (parts.length > 1 && !isNaN(parts[1])) minutes = parts[1];
   }
 
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hours, minutes, 0, 0);
+  // Giờ trong lệnh là giờ Việt Nam; tính thẳng theo UTC+7 để không phụ thuộc múi giờ của máy chủ
+  const vn = new Date(d.getTime() + VN_OFFSET_MS);
+  return new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate(), hours, minutes) - VN_OFFSET_MS);
 }
 
 /**
@@ -236,8 +240,6 @@ async function notifyUnvotedMembers(client, event, milestoneHours) {
   return { total: unvotedMembers.length, sent, failed };
 }
 
-const lineupProcessingLocks = new Map(); // eventId -> timestamp
-
 /**
  * Yêu cầu 2: Gửi thông báo xếp đội hình & kỹ năng khi Lưu trên Web
  * - Lần đầu: Gửi thông báo DM mới với embed chi tiết.
@@ -247,14 +249,6 @@ const lineupProcessingLocks = new Map(); // eventId -> timestamp
  */
 async function notifyLineupAssignment(client, eventId, lineupData) {
   console.log(`[Notification Service] 🚀 Xử lý gửi thông báo xếp đội hình cho eventId: ${eventId}`);
-
-  const now = Date.now();
-  const lastRun = lineupProcessingLocks.get(eventId) || 0;
-  if (now - lastRun < 2000) {
-    console.log(`[Notification Service] ⏳ Đang có lượt xử lý lineup vừa chạy cho event ${eventId}. Bỏ qua trùng lặp.`);
-    return { total: 0, sent: 0, updated: 0, skipped: 0, failed: 0 };
-  }
-  lineupProcessingLocks.set(eventId, now);
 
   const event = await Event.findOne({ messageId: eventId }).lean();
   const divisions = lineupData?.divisions || [];

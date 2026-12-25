@@ -36,6 +36,10 @@ const lineupSchema = new mongoose.Schema({
   updatedBy: { type: String },
   updatedAt: { type: Date, default: Date.now },
   notifyRequestedAt: { type: Date, default: null },
+  // Tiến độ gửi DM, xem services/lineupWatcher.js
+  notifyClaimedFor: { type: Date, default: null },
+  notifyClaimedAt: { type: Date, default: null },
+  notifyHandledAt: { type: Date, default: null },
 }, { strict: false });
 
 module.exports = mongoose.model('Lineup', lineupSchema);

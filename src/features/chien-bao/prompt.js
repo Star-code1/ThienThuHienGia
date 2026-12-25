@@ -87,6 +87,8 @@ Khung Markdown:
 
 ### 📢 LỜI KẾT TỪ BAN QUẢN TRỊ
 <3-4 câu: động viên hoặc ăn mừng, nhắc anh em nhận thưởng (nêu số tiền/rương đọc được trong ảnh, có thể làm tròn như "hơn 61k"), nghỉ ngơi, lên Discord tấu hài/hóng GA, hẹn trận sau. Kết thúc bằng: "Thiên Thư Môn mãi đỉnh! 🚀🚀🚀">
+
+Sau bài viết, thêm đúng MỘT dòng cuối cùng cho hệ thống đọc (sẽ được gỡ khỏi bài): [[KQ: THẮNG]] hoặc [[KQ: THUA]] theo kết quả của Thiên Thư Môn; có 2 trận thì ghi lần lượt, ví dụ [[KQ: THẮNG, THUA]].
 `.trim();
 
 module.exports = { SYSTEM_PROMPT };

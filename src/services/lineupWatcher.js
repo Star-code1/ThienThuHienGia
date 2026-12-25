@@ -1,93 +1,95 @@
+/**
+ * Nhận yêu cầu "Truyền Tin Đội Hình" từ web (lineup.notifyRequestedAt trong MongoDB) rồi gửi DM.
+ * Tiến độ ghi ngay trên lineup nên bot tắt/khởi động lại vẫn gửi tiếp yêu cầu còn dang dở:
+ *  - notifyClaimedFor / notifyClaimedAt: tiến trình nào đang gửi yêu cầu nào (hết hạn sau CLAIM_LEASE_MS)
+ *  - notifyHandledAt: yêu cầu gần nhất đã gửi xong
+ * Người đã nhận đúng nội dung thì notifyLineupAssignment tự bỏ qua, nên gửi lại không gây trùng tin.
+ */
 const Lineup = require('../features/attendance/models/Lineup');
 const { notifyLineupAssignment } = require('./notificationService');
 
-let lastCheckedNotifyTimestamp = new Date();
-const processedNotifyEvents = new Map(); // eventId -> lastNotifyRequestedAt
+const POLL_MS = 5000;
+const MAX_AGE_MS = 2 * 60 * 60 * 1000; // yêu cầu cũ hơn 2 giờ thì thôi, tránh DM muộn vô nghĩa
+const CLAIM_LEASE_MS = 10 * 60 * 1000;
 
-/**
- * Lắng nghe và xử lý sự kiện truyền tin đội hình từ MongoDB
- * CHỈ kích hoạt khi người dùng bấm nút "Truyền Tin Đội Hình" trên Web (thông qua trường notifyRequestedAt)
- * Hoàn toàn KHÔNG gửi khi chỉ lưu sơ đồ đội hình thông thường.
- */
-async function checkLineupUpdates(client) {
-  try {
-    // Chỉ tìm các lineup có yêu cầu truyền tin mới kể từ lần check trước
-    const requestedLineups = await Lineup.find({
-      notifyRequestedAt: { $gt: lastCheckedNotifyTimestamp },
-    }).lean();
+const sameTime = (a, b) => !!a && !!b && new Date(a).getTime() === new Date(b).getTime();
 
-    if (requestedLineups && requestedLineups.length > 0) {
-      for (const lineup of requestedLineups) {
-        if (!lineup.notifyRequestedAt) continue;
+/** Giành quyền gửi (nguyên tử). Trả về lineup mới nhất, hoặc null nếu đã có nơi khác xử lý. */
+function claim(lineup, now) {
+  const requestedAt = lineup.notifyRequestedAt;
+  return Lineup.findOneAndUpdate(
+    {
+      _id: lineup._id,
+      notifyRequestedAt: requestedAt,
+      notifyHandledAt: { $ne: requestedAt },
+      $or: [{ notifyClaimedFor: { $ne: requestedAt } }, { notifyClaimedAt: { $lt: new Date(now - CLAIM_LEASE_MS) } }],
+    },
+    { $set: { notifyClaimedFor: requestedAt, notifyClaimedAt: new Date(now) } },
+    { returnDocument: 'after' }
+  ).lean();
+}
 
-        const lastProcessed = processedNotifyEvents.get(lineup.eventId);
-        const notifyTime = new Date(lineup.notifyRequestedAt).getTime();
+let checking = null;
+let checkAgain = false;
 
-        // Kiểm tra tránh xử lý lặp lại cùng một lần bấm nút truyền tin
-        if (!lastProcessed || notifyTime > lastProcessed) {
-          console.log(`[Lineup Watcher] 📢 Nhận yêu cầu truyền tin đội hình cho event: ${lineup.eventId}`);
-          processedNotifyEvents.set(lineup.eventId, notifyTime);
+async function runCheck(client, notify) {
+  const now = Date.now();
+  const requested = await Lineup.find({ notifyRequestedAt: { $gt: new Date(now - MAX_AGE_MS) } })
+    .select('eventId notifyRequestedAt notifyHandledAt')
+    .lean();
 
-          if (client && client.isReady()) {
-            notifyLineupAssignment(client, lineup.eventId, lineup)
-              .then((res) => console.log(`[Lineup Watcher] ✅ Đã hoàn tất gửi DM đội hình:`, res))
-              .catch((err) => console.error(`[Lineup Watcher] ❌ Lỗi gửi DM đội hình:`, err));
-          }
-        }
-      }
-      lastCheckedNotifyTimestamp = new Date();
+  for (const item of requested) {
+    if (sameTime(item.notifyRequestedAt, item.notifyHandledAt)) continue;
+    const lineup = await claim(item, Date.now());
+    if (!lineup) continue;
+    console.log(`[Lineup Watcher] 📢 Nhận yêu cầu truyền tin đội hình cho event: ${lineup.eventId}`);
+    try {
+      const res = await notify(client, lineup.eventId, lineup);
+      await Lineup.updateOne({ _id: lineup._id }, { $set: { notifyHandledAt: lineup.notifyRequestedAt } });
+      console.log('[Lineup Watcher] ✅ Đã hoàn tất gửi DM đội hình:', res);
+    } catch (err) {
+      // Không đánh dấu xong: hết hạn giữ chỗ sẽ tự thử lại
+      console.error('[Lineup Watcher] ❌ Lỗi gửi DM đội hình:', err);
     }
-  } catch (error) {
-    console.warn('[Lineup Watcher] Lỗi kiểm tra update Lineup:', error.message);
   }
 }
 
-/**
- * Khởi động watcher: Thử MongoDB Change Stream trước, nếu không hỗ trợ thì tự động fallback sang polling chu kỳ 5s
- */
+/** Mỗi lúc chỉ chạy một lượt; có yêu cầu đến giữa chừng thì chạy thêm một lượt nữa. */
+function checkLineupUpdates(client, { notify = notifyLineupAssignment } = {}) {
+  if (!client || !client.isReady() || client.shuttingDown) return Promise.resolve();
+  if (checking) {
+    checkAgain = true;
+    return checking;
+  }
+  checking = (async () => {
+    try {
+      do {
+        checkAgain = false;
+        await runCheck(client, notify);
+      } while (checkAgain);
+    } catch (error) {
+      console.warn('[Lineup Watcher] Lỗi kiểm tra yêu cầu truyền tin:', error.message);
+    } finally {
+      checking = null;
+    }
+  })();
+  return checking;
+}
+
+/** Change Stream để nhận tức thì, kèm quét định kỳ 5s làm dự phòng. */
 function startLineupWatcher(client) {
   console.log('📡 Khởi động Lineup Watcher (Lắng nghe sự kiện truyền tin qua MongoDB)...');
-  lastCheckedNotifyTimestamp = new Date(Date.now() - 5000); // Lùi 5s để đón các event vừa kích hoạt
-
-  // 1. Thử dùng Change Stream của MongoDB Atlas (nhanh tức thì < 100ms)
   try {
-    const changeStream = Lineup.watch([], { fullDocument: 'updateLookup' });
-
-    changeStream.on('change', (change) => {
-      // Chỉ kích hoạt khi trường notifyRequestedAt được cập nhật trong document
-      const updatedFields = change.updateDescription?.updatedFields;
-      const isNotifyRequested = updatedFields && 'notifyRequestedAt' in updatedFields && updatedFields.notifyRequestedAt != null;
-
-      if (isNotifyRequested) {
-        const doc = change.fullDocument;
-        if (doc && doc.eventId && doc.notifyRequestedAt) {
-          const notifyTime = new Date(doc.notifyRequestedAt).getTime();
-          const lastProcessed = processedNotifyEvents.get(doc.eventId);
-
-          if (!lastProcessed || (notifyTime - lastProcessed) > 3000) {
-            console.log(`[Change Stream] ⚡ Nhận yêu cầu truyền tin đội hình cho event: ${doc.eventId}`);
-            processedNotifyEvents.set(doc.eventId, notifyTime);
-            if (client && client.isReady()) {
-              notifyLineupAssignment(client, doc.eventId, doc)
-                .then((res) => console.log(`[Change Stream] ✅ Đã gửi DM đội hình:`, res))
-                .catch((err) => console.error(`[Change Stream] ❌ Lỗi gửi DM:`, err));
-            }
-          }
-        }
-      }
-    });
-
+    const changeStream = Lineup.watch([{ $match: { 'updateDescription.updatedFields.notifyRequestedAt': { $exists: true } } }]);
+    changeStream.on('change', () => checkLineupUpdates(client));
     changeStream.on('error', (err) => {
       console.warn('⚠️ Change Stream gặp lỗi (sẽ sử dụng fallback Polling 5s):', err.message);
     });
-
-    console.log('✅ MongoDB Change Stream đã kích hoạt.');
   } catch (err) {
     console.warn('⚠️ Không thể mở Change Stream, chuyển sang Polling định kỳ:', err.message);
   }
-
-  // 2. Fallback polling an toàn mỗi 5 giây
-  setInterval(() => checkLineupUpdates(client), 5000);
+  checkLineupUpdates(client);
+  setInterval(() => checkLineupUpdates(client), POLL_MS);
 }
 
-module.exports = { startLineupWatcher };
+module.exports = { startLineupWatcher, checkLineupUpdates };
