@@ -2,6 +2,7 @@ const User = require('../models/User');
 
 const ROLE_DUONG_GIA = '1438965974345842768';
 const ROLE_DUONG_CHU = '1438966724082012290';
+const ROLE_TRI_GIA_CO = '1438967478200963237';
 const ROLE_BANG_CHUNG = '1438967271149146302';
 
 const CLASS_ROLE_MAP = {
@@ -57,6 +58,10 @@ function formatMemberData(member) {
   }
   if (roleIds.includes(ROLE_DUONG_CHU)) {
     roleNames.push('Đường Chủ');
+    canEdit = true;
+  }
+  if (roleIds.includes(ROLE_TRI_GIA_CO)) {
+    roleNames.push('Trí Giả Cơ');
     canEdit = true;
   }
   if (roleIds.includes(ROLE_BANG_CHUNG)) {
