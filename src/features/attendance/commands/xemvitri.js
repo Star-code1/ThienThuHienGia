@@ -158,7 +158,7 @@ module.exports = {
     }
 
     // Nút mở Web App
-    const webUrl = process.env.WEB_URL || 'https://thienthuhiengia-web.onrender.com/lineup';
+    const webUrl = process.env.WEB_URL || 'https://thienthuhiengia-fe.onrender.com/lineup';
     const actionRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setLabel('📜 Mở Sơ Đồ Toàn Quân (Web)')
